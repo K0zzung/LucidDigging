@@ -1,7 +1,8 @@
+using DG.Tweening;
 using UnityEngine;
 using UnityEngine.Audio;
 
-public class AudioManager : MonoBehaviour
+public partial class AudioManager : MonoBehaviour
 {
     public static AudioManager Instance {
         get;
@@ -33,6 +34,14 @@ public class AudioManager : MonoBehaviour
 
     [SerializeField]
     private AudioClip gameplayBGM;
+    [SerializeField] private AudioClip hadesBattleBGM;
+    [SerializeField, Min(0f)] private float bgmFadeOutTime = .35f;
+    [SerializeField, Min(.01f)] private float bgmFadeInTime = 1.2f;
+    private Sequence bgmTransition;
+    private AudioClip pendingBGM;
+    private Object hadesMusicOwner;
+    private float bgmVolume = 1f;
+
 
 
     // =========================================================
@@ -75,6 +84,8 @@ public class AudioManager : MonoBehaviour
 
     [SerializeField]
     private AudioClip uiClickSFX;
+    [SerializeField, Range(0f,1f)] private float uiClickVolume = .65f;
+    private int lastUiClickFrame = -1;
 
 
     [Header("Mixer Snapshot")]
@@ -99,6 +110,11 @@ public class AudioManager : MonoBehaviour
     // =========================================================
 
     private void Awake() {
+        if(bgmSource!=null)bgmVolume=bgmSource.volume;
+        CaptureUserAudioDefaults();
+        ApplyUserAudioLevels(
+            PlayerPrefs.GetFloat(GameSettingsController.MusicKey, GameSettingsController.DefaultAudioVolume),
+            PlayerPrefs.GetFloat(GameSettingsController.EffectsKey, GameSettingsController.DefaultAudioVolume));
         Instance =
             this;
     }
@@ -148,6 +164,8 @@ public class AudioManager : MonoBehaviour
 
     public void PlayBGM(
         AudioClip clip) {
+        bgmTransition?.Kill(); bgmTransition=null; pendingBGM=null;
+        SetBgmFade(1f);
         if (clip == null)
             return;
 
@@ -174,6 +192,35 @@ public class AudioManager : MonoBehaviour
     // =========================================================
     // Presets
     // =========================================================
+
+    public void BeginHadesBattle(Object owner) {
+        if(owner==null || hadesBattleBGM==null)return;
+        hadesMusicOwner=owner;
+        FadeToBGM(hadesBattleBGM);
+    }
+    public void EndHadesBattle(Object owner) {
+        if(hadesMusicOwner!=owner || hadesMusicOwner==null)return;
+        hadesMusicOwner=null;
+        FadeToBGM(gameplayBGM);
+    }
+    private void FadeToBGM(AudioClip clip) {
+        if(bgmSource==null || clip==null || pendingBGM==clip)return;
+        if(bgmTransition==null && bgmSource.clip==clip && bgmSource.isPlaying)return;
+        bgmTransition?.Kill();pendingBGM=clip;
+        bgmTransition=DOTween.Sequence().SetUpdate(true);
+        if(bgmSource.clip!=clip || !bgmSource.isPlaying) {
+            bgmTransition.Append(DOTween.To(()=>bgmFade,SetBgmFade,0f,bgmFadeOutTime));
+            bgmTransition.AppendCallback(()=>{
+                bgmSource.clip=clip;bgmSource.loop=true;SetBgmFade(0f);bgmSource.Play();
+            });
+        }
+        bgmTransition.Append(DOTween.To(()=>bgmFade,SetBgmFade,1f,bgmFadeInTime).SetEase(Ease.OutSine));
+        bgmTransition.OnComplete(()=>{bgmTransition=null;pendingBGM=null;});
+    }
+    private void OnDisable() {
+        bgmTransition?.Kill();bgmTransition=null;pendingBGM=null;hadesMusicOwner=null;
+        SetBgmFade(1f);
+    }
 
     public void PlayEnemyKill() {
         PlaySFX(
@@ -211,8 +258,10 @@ public class AudioManager : MonoBehaviour
 
 
     public void PlayUIClick() {
+        if(lastUiClickFrame==Time.frameCount)return;
+        lastUiClickFrame=Time.frameCount;
         PlayUI(
-            uiClickSFX);
+            uiClickSFX,uiClickVolume);
     }
 
     public void EnterGameplayAudio() {

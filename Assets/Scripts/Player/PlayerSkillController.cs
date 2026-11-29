@@ -17,7 +17,13 @@ public class PlayerSkillController : MonoBehaviour
 
     [Header("Dash")]
     [SerializeField]
-    private float dashDuration = 2f;
+    private float dashDuration = 1.2f;
+    [SerializeField, Min(0.01f)] private float dashDurationTwoCharges = 1.5f;
+    [SerializeField, Min(0.01f)] private float dashDurationThreeCharges = 1.8f;
+
+    public float GetDashDuration(int charges) {
+        return charges <= 0 ? 0f : Mathf.Max(0.01f, charges >= 3 ? dashDurationThreeCharges : charges == 2 ? dashDurationTwoCharges : dashDuration);
+    }
 
     [SerializeField]
     private float dashAttackPercent = 200f;
@@ -92,8 +98,19 @@ public class PlayerSkillController : MonoBehaviour
         private set;
     }
 
+    // Gameplay and presentation share this scaled-time deadline.
+    private float shieldEndsAt;
+    public float ShieldDuration => shieldDuration;
+    public float ShieldRemainingTime => IsShieldActive ? Mathf.Max(0f, shieldEndsAt - Time.time) : 0f;
+    public ShieldEffect ShieldVisualSource => shieldEffectPrefab;
+
+    private void OnEnable() {
+        if (playerStatus != null) playerStatus.OnPlayerDied += ClearShield;
+    }
+
     private int currentShieldBonus;
 
+    private ShockwaveEffect shockwaveVisual;
     private Coroutine shieldCoroutine;
     private Coroutine skillLockCoroutine;
 
@@ -117,6 +134,7 @@ public class PlayerSkillController : MonoBehaviour
     public bool TryUseSkill(
         SkillType type,
         Vector2Int direction) {
+        if(GameFlowController.Instance!=null && GameFlowController.Instance.IsPaused)return false;
         if (IsSkillLocked)
             return false;
 
@@ -163,12 +181,21 @@ public class PlayerSkillController : MonoBehaviour
     // DASH
     // =============================
 
+    public bool TryContinueDash() {
+        if (playerStatus == null || playerStatus.IsDead || RunSkillManager.Instance == null) return false;
+        int charges = RunSkillManager.Instance.GetCharges(SkillType.Dash);
+        return charges > 0 && gridController.TryRefreshDash(GetDashDuration(charges));
+    }
+
     private bool TryDash(
     Vector2Int direction) {
         if (direction == Vector2Int.zero)
             return false;
 
 
+        int chargesAtCast = RunSkillManager.Instance.GetCharges(SkillType.Dash);
+        if (chargesAtCast <= 0) return false;
+        float castDuration = GetDashDuration(chargesAtCast);
         float finalAttackPercent =
             GetCurrentDashAttackPercent();
 
@@ -180,7 +207,7 @@ public class PlayerSkillController : MonoBehaviour
         bool started =
             gridController.StartDash(
                 direction,
-                dashDuration,
+                castDuration,
                 finalAttackPercent,
                 dashStepInterval,
                 dashMoveDuration,
@@ -214,6 +241,7 @@ public class PlayerSkillController : MonoBehaviour
     // =============================
 
     private bool TryShockwave() {
+        if (gridController == null || playerStatus == null || playerStatus.IsDead) return false;
         float finalAttackPercent =
             GetCurrentShockwaveAttackPercent();
 
@@ -222,28 +250,21 @@ public class PlayerSkillController : MonoBehaviour
             true;
 
 
-        gridController.PerformShockwave(
-            shockwaveSize,
-            finalAttackPercent);
+        if (shockwaveEffectPrefab != null && shockwaveVisual == null)
+            shockwaveVisual = Instantiate(shockwaveEffectPrefab, transform.position, Quaternion.identity);
+        if (shockwaveVisual != null) shockwaveVisual.Prepare(playerStatus);
 
-
-        if (shockwaveEffectPrefab != null) {
-            ShockwaveEffect effect =
-                Instantiate(
-                    shockwaveEffectPrefab,
-                    transform.position,
-                    Quaternion.identity);
-
-
-            effect.Play(
-                transform.position,
-                shockwaveSize);
+        if (!RunSkillManager.Instance.TryConsumeShockwave(out int chargesAtCast)) {
+            IsSkillLocked = false;
+            if (shockwaveVisual != null) shockwaveVisual.gameObject.SetActive(false);
+            return false;
         }
+        int attackSize = chargesAtCast >= 3 ? 7 : chargesAtCast == 2 ? 5 : 3;
+        gridController.PerformShockwave(attackSize, finalAttackPercent, shockwaveVisual, chargesAtCast >= 3);
+        if (shockwaveVisual != null) shockwaveVisual.Play(transform.position, shockwaveSize);
 
 
-        RunSkillManager.Instance
-            .TryConsumeSkill(
-                SkillType.Shockwave);
+
 
 
         StartSkillLock(
@@ -297,22 +318,8 @@ public class PlayerSkillController : MonoBehaviour
         }
 
 
-        shieldCoroutine =
-            StartCoroutine(
-                ShieldRoutine());
-
-
-        if (shieldEffectPrefab != null) {
-            ShieldEffect effect =
-                Instantiate(
-                    shieldEffectPrefab,
-                    transform.position,
-                    Quaternion.identity);
-
-
-            effect.Play(
-                transform.position);
-        }
+        shieldEndsAt = Time.time + shieldDuration;
+        shieldCoroutine = StartCoroutine(ShieldRoutine());
 
 
         RunSkillManager.Instance
@@ -329,24 +336,21 @@ public class PlayerSkillController : MonoBehaviour
 
 
     private IEnumerator ShieldRoutine() {
-        yield return new WaitForSeconds(
-            shieldDuration);
-
-
-        playerStatus.RemoveTemporaryDefense(
-            currentShieldBonus);
-
-
-        Debug.Log(
-            $"[Shield] End / " +
-            $"Defense : {playerStatus.Defense}");
-
-
-        currentShieldBonus = 0;
-
-        IsShieldActive = false;
+        while (Time.time < shieldEndsAt)
+            yield return null;
 
         shieldCoroutine = null;
+        ClearShield();
+    }
+
+    private void ClearShield() {
+        if (shieldCoroutine != null) StopCoroutine(shieldCoroutine);
+        shieldCoroutine = null;
+        shieldEndsAt = 0f;
+        IsShieldActive = false;
+        if (currentShieldBonus != 0 && playerStatus != null)
+            playerStatus.RemoveTemporaryDefense(currentShieldBonus);
+        currentShieldBonus = 0;
     }
 
     private void StartSkillLock(
@@ -387,20 +391,28 @@ public class PlayerSkillController : MonoBehaviour
 
 
     private void OnDisable() {
-        // Shield 도중 Scene 종료 등의 상황에서
-        // Defense가 남아버리는 것 방지
-        if (currentShieldBonus > 0 &&
-            playerStatus != null) {
-            playerStatus.RemoveTemporaryDefense(
-                currentShieldBonus);
-
-            currentShieldBonus = 0;
-        }
-
-
+        if (shockwaveVisual != null) shockwaveVisual.gameObject.SetActive(false);
+        if (playerStatus != null) playerStatus.OnPlayerDied -= ClearShield;
+        ClearShield();
+        if (skillLockCoroutine != null) StopCoroutine(skillLockCoroutine);
+        skillLockCoroutine = null;
         IsSkillLocked = false;
     }
 
+
+    private void OnDestroy() {
+        if (shockwaveVisual != null) Destroy(shockwaveVisual.gameObject);
+    }
+
+    // Read-only preview of the existing permanent upgrade values.
+    public float GetPermanentUpgradeStep(PermanentUpgradeType type) {
+        switch(type) {
+            case PermanentUpgradeType.Dash: return dashAttackPercentPerLevel;
+            case PermanentUpgradeType.Shield: return shieldDefenseBonusPerLevel;
+            case PermanentUpgradeType.Shockwave: return shockwaveAttackPercentPerLevel;
+            default: return 0f;
+        }
+    }
 
     public float GetCurrentDashAttackPercent() {
         int level =

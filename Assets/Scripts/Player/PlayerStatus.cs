@@ -5,7 +5,19 @@ using UnityEngine;
 
 public class PlayerStatus : MonoBehaviour
 {
-    public int MaxHP { get; private set; }
+    private int permanentMaxHP;
+    public int PermanentMaxHP => permanentMaxHP;
+    public int MaxHP => ClampFinalStat((long)permanentMaxHP + RunMaxHPBonus - RunMaxHPPenalty, 1);
+    public int RunAttackBonus { get; private set; }
+    public int RunDefenseBonus { get; private set; }
+    public int RunMaxHPBonus { get; private set; }
+    public int RunAttackPenalty { get; private set; }
+    public int RunDefensePenalty { get; private set; }
+    public int RunMaxHPPenalty { get; private set; }
+
+    private static int ClampFinalStat(long value, int minimum) {
+        return (int)Math.Max(minimum, Math.Min(int.MaxValue, value));
+    }
     public int CurrentHP { get; private set; }
     public int BaseAttack {
         get;
@@ -26,13 +38,12 @@ public class PlayerStatus : MonoBehaviour
             }
 
 
-            return
-                BaseAttack
-                + weaponAttack;
+            return ClampFinalStat((long)BaseAttack + weaponAttack + RunAttackBonus - RunAttackPenalty, 1);
         }
     }
 
     public event Action OnPlayerDied;
+    public event Action OnStatsChanged;
     public event Action<int, int> OnHPChanged;
     public bool IsDead { get; private set; }
 
@@ -44,7 +55,7 @@ public class PlayerStatus : MonoBehaviour
     private int temporaryDefenseBonus;
 
     public int Defense =>
-        BaseDefense + temporaryDefenseBonus;
+        ClampFinalStat((long)BaseDefense + RunDefenseBonus + temporaryDefenseBonus - RunDefensePenalty, 0);
     public bool IsInvincible { get; private set; }
 
 
@@ -55,7 +66,7 @@ public class PlayerStatus : MonoBehaviour
     }
 
     private void LoadStats() {
-        MaxHP =
+        permanentMaxHP =
             PlayerPrefs.GetInt(
                 "Player_MaxHP",
                 100);
@@ -80,6 +91,7 @@ public class PlayerStatus : MonoBehaviour
         IsDead = true;
 
         Debug.Log("[Player] Dead");
+        ResetRunBonuses();
 
         OnPlayerDied?.Invoke();
     }
@@ -88,7 +100,7 @@ public class PlayerStatus : MonoBehaviour
     public void SaveStats() {
         PlayerPrefs.SetInt(
             "Player_MaxHP",
-            MaxHP);
+            permanentMaxHP);
 
 
         PlayerPrefs.SetInt(
@@ -170,7 +182,7 @@ public class PlayerStatus : MonoBehaviour
             return;
 
 
-        MaxHP +=
+        permanentMaxHP +=
             amount;
 
 
@@ -234,6 +246,65 @@ public class PlayerStatus : MonoBehaviour
             $"Defense +{amount} / " +
             $"BaseDefense : {BaseDefense}");
     }
+    // Called only by the validated card transaction; publish HUD events after commit.
+    internal void ApplyRunCard(RunCardData card) {
+        if (card == null || !card.HasValidEffect || IsDead || CurrentHP <= 0)
+            throw new InvalidOperationException("Cannot apply this card to the current run.");
+
+        // Prepare all values before mutation. Overflow/validation failure leaves stats
+        // and the pending reward untouched because this runs inside the reward callback.
+        int attack = RunAttackBonus;
+        int defense = RunDefenseBonus;
+        int health = RunMaxHPBonus;
+        int addedHealth = 0;
+        int heal = 0;
+        checked {
+            switch (card.EffectType) {
+                case RunCardEffectType.Attack: attack += card.AttackBonus; break;
+                case RunCardEffectType.Defense: defense += card.DefenseBonus; break;
+                case RunCardEffectType.MaxHealth:
+                    addedHealth = card.MaxHealthBonus;
+                    health += addedHealth;
+                    break;
+                case RunCardEffectType.Heal: heal = card.HealAmount; break;
+                case RunCardEffectType.AttackAndDefense:
+                    attack += card.AttackBonus;
+                    defense += card.DefenseBonus;
+                    break;
+            }
+            int attackLoss = RunAttackPenalty + card.AttackPenalty;
+            int defenseLoss = RunDefensePenalty + card.DefensePenalty;
+            int healthLoss = RunMaxHPPenalty + card.MaxHealthPenalty;
+            int nextMaxHP = ClampFinalStat((long)permanentMaxHP + health - healthLoss, 1);
+            long nextHP = Math.Min(nextMaxHP, (long)CurrentHP + addedHealth);
+            nextHP = Math.Min(nextMaxHP, nextHP + heal);
+
+            RunAttackBonus = attack;
+            RunDefenseBonus = defense;
+            RunMaxHPBonus = health;
+            RunAttackPenalty = attackLoss;
+            RunDefensePenalty = defenseLoss;
+            RunMaxHPPenalty = healthLoss;
+            CurrentHP = (int)Math.Max(1L, nextHP);
+        }
+    }
+
+    internal void NotifyRunStatsChanged() {
+        OnHPChanged?.Invoke(CurrentHP, MaxHP);
+        OnStatsChanged?.Invoke();
+    }
+
+    public void ResetRunBonuses() {
+        RunAttackBonus = 0;
+        RunDefenseBonus = 0;
+        RunMaxHPBonus = 0;
+        RunAttackPenalty = 0;
+        RunDefensePenalty = 0;
+        RunMaxHPPenalty = 0;
+        CurrentHP = Mathf.Min(CurrentHP, MaxHP);
+        NotifyRunStatsChanged();
+    }
+
     public void SetInvincible(bool invincible) {
         IsInvincible = invincible;
     }

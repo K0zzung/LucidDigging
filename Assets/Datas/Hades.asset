@@ -13,7 +13,9 @@ MonoBehaviour:
   m_Name: Hades
   m_EditorClassIdentifier: 
   enemyName: Hades
-  maxHP: 1500
-  attack: 150
-  defense: 30
+  combatCategory: 0
+  maxHP: 6666
+  attack: 350
+  defense: 25
+  experienceReward: 350
   footprintSize: {x: 7, y: 7}

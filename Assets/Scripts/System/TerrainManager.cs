@@ -74,6 +74,11 @@ public class TerrainManager : MonoBehaviour
             data.tile);
     }
 
+    // Explicit data classification: do not infer from HasTile, names or sprite appearance.
+    public bool IsTurret(Vector3Int cell) {
+        TerrainData entry=GetTerrainData(cell);
+        return entry!=null && entry.combatCategory==TerrainCombatCategory.Turret;
+    }
     public bool HasTerrain(Vector3Int cell) {
         if (terrainTilemap == null)
             return false;
@@ -332,6 +337,11 @@ public class TerrainManager : MonoBehaviour
     /// <summary>
     /// 해당 타일의 공격력 반환
     /// </summary>
+    public int GetTerrainDefense(Vector3Int cell) {
+        TerrainData terrain = GetTerrainData(cell);
+        return terrain != null ? terrain.defense : 0;
+    }
+
     public int GetTerrainAttack(Vector3Int cell) {
         TerrainData data = GetTerrainData(cell);
 

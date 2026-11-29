@@ -14,6 +14,7 @@ public class PlayerGridController : MonoBehaviour
     [SerializeField] private PlayerWeaponView weaponView;
     [SerializeField] private TerrainManager terrainManager;
     [SerializeField] private PlayerStatus playerStatus;
+    public PlayerStatus Status => playerStatus;
     [SerializeField] private EnemyManager enemyManager;
     [SerializeField] private DepthManager depthManager;
     [SerializeField] private PlayerSkillController skillController;
@@ -36,17 +37,74 @@ public class PlayerGridController : MonoBehaviour
 
 
 
+    [SerializeField, Min(0f)]
+    private float directionCombinationBuffer = 0.04f;
+
+    private bool directionPending;
+    private bool pendingFromDiagonal;
+    private Vector2Int pendingDirection;
+    private float pendingDirectionDeadline;
+
     private Vector2Int activeHeldDirection =Vector2Int.zero;
 
     private float nextHeldActionTime;
 
-    private bool waitingFirstRepeat;
 
     private Vector3Int currentCell;
     public Vector3Int CurrentCell => currentCell;
 
 
+    private bool bossPresentationLocked;
+    private bool bossPresentationRequested;
+    public void RequestBossPresentationLock() {
+        bossPresentationRequested = true;
+        directionPending = false; pendingFromDiagonal = false;
+        activeHeldDirection = Vector2Int.zero; skillQueued = false;
+    }
+    public bool IsWaitingForBossPresentation { get; private set; }
+    private Vector3 bossPresentationPosition;
+    public void BeginBossPresentationLock() {
+        bossPresentationRequested = false;
+        bossPresentationLocked = true;
+        moveTween?.Kill();
+        bossPresentationPosition = transform.position;
+        directionPending = false; pendingFromDiagonal = false;
+        activeHeldDirection = Vector2Int.zero; skillQueued = false;
+    }
+    public void EndBossPresentationLock() { bossPresentationRequested = false; bossPresentationLocked = false; }
+    private void LateUpdate() {
+        if (bossPresentationLocked) transform.position = bossPresentationPosition;
+    }
     private bool isBusy;
+    public bool IsBossPresentationInProgress => bossPresentationRequested || bossPresentationLocked;
+    public bool IsActionInProgress => bossPresentationRequested || bossPresentationLocked || HasActiveAction;
+    public bool IsReadyForBossPresentation => !HasActiveAction;
+    private bool HasActiveAction => isBusy || skillQueued ||
+        (moveTween != null && moveTween.IsActive() && !moveTween.IsComplete()) ||
+        (skillController != null && skillController.IsSkillLocked);
+
+
+    private sealed class AttackCompletion {
+        public bool AnimationComplete;
+        public bool MovementComplete = true;
+        public bool Released;
+    }
+
+    private void TryCompleteAttack(AttackCompletion completion) {
+        if (completion.Released || !completion.AnimationComplete || !completion.MovementComplete)
+            return;
+
+        completion.Released = true;
+        isBusy = false;
+    }
+
+    private Action TrackAttackMovement(AttackCompletion completion) {
+        completion.MovementComplete = false;
+        return () => {
+            completion.MovementComplete = true;
+            TryCompleteAttack(completion);
+        };
+    }
     private bool skillQueued;
 
     private SkillType queuedSkill;
@@ -63,6 +121,7 @@ public class PlayerGridController : MonoBehaviour
 
 
     private void Start() {
+        playerStatus.OnPlayerDied += AbortDash;
         // 현재 Player 위치를 Grid Cell 좌표로 변환
         currentCell = terrainTilemap.WorldToCell(transform.position);
 
@@ -76,11 +135,14 @@ public class PlayerGridController : MonoBehaviour
 
 
     private void Update() {
-        if (!inputEnabled)
+        if(GameFlowController.Instance!=null && GameFlowController.Instance.GameplayInputBlockedThisFrame)return;
+        if (bossPresentationRequested || bossPresentationLocked || !inputEnabled || playerStatus == null || playerStatus.IsDead)
             return;
 
 
         Vector2Int heldDirection = GetHeldDirection();
+        if (dashRunning) UpdateDashSteering(heldDirection);
+        else UpdatePendingDirection(heldDirection);
 
 
         Vector2Int skillDirection =
@@ -120,6 +182,11 @@ public class PlayerGridController : MonoBehaviour
         }
         // 일반 Hold 이동 / 공격
 
+        // Reserve the idle boundary before another held action can start.
+        if (GameFlowController.Instance != null &&
+            GameFlowController.Instance.TryBeginLevelUpSelection())
+            return;
+
         HandleHeldInput(heldDirection);
     }
 
@@ -128,9 +195,9 @@ public class PlayerGridController : MonoBehaviour
         inputEnabled = enabled;
 
         if (!enabled) {
+            directionPending = false;
             activeHeldDirection = Vector2Int.zero;
 
-            waitingFirstRepeat = false;
         }
     }
 
@@ -204,6 +271,7 @@ public class PlayerGridController : MonoBehaviour
 
     private void AttackTerrain(Vector2Int direction,Vector3Int targetCell) {
         isBusy =true;
+        var completion = new AttackCompletion();
         weaponView.PlayAttack(
             direction,
 
@@ -226,7 +294,10 @@ public class PlayerGridController : MonoBehaviour
                         targetCell);
 
 
-                bool destroyed = terrainManager.DamageTerrain(targetCell,playerStatus.Attack,out int dealtDamage);
+                bool hardTerrain = terrainManager.GetTerrainDefense(targetCell) >= 30;
+                int attack = terrainManager.IsTurret(targetCell) && WeaponManager.Instance!=null
+                    ? WeaponManager.Instance.GetTurretAttack(playerStatus) : playerStatus.Attack;
+                bool destroyed = terrainManager.DamageTerrain(targetCell,attack,out int dealtDamage);
 
 
                 // 실제 준 데미지 표시
@@ -239,10 +310,9 @@ public class PlayerGridController : MonoBehaviour
                 // Camera
                 // =============================
 
-                if (CameraShakeController.Instance != null) {
-                    CameraShakeController.Instance
-                        .ShakeNormal();
-                }
+                if (dealtDamage > 0)
+                    PlayNormalImpact(targetCell, direction, destroyed ? AttackImpactKind.Break :
+                        hardTerrain ? AttackImpactKind.HardTerrain : AttackImpactKind.Terrain);
 
 
                 // =============================
@@ -251,7 +321,7 @@ public class PlayerGridController : MonoBehaviour
 
                 if (destroyed) {
                     MoveIntoDestroyedCell(
-                        targetCell);
+                        targetCell, TrackAttackMovement(completion));
                 }
 
                 // =============================
@@ -275,10 +345,18 @@ public class PlayerGridController : MonoBehaviour
             },
 
             onComplete: () => {
-                isBusy =
-                    false;
+                completion.AnimationComplete = true;
+                TryCompleteAttack(completion);
             });
     }
+    // Visual feedback only; called at the existing onHit callback after damage.
+    private void PlayNormalImpact(Vector3Int cell, Vector2Int direction, AttackImpactKind kind) {
+        if (weaponAttackVFX != null)
+            weaponAttackVFX.PlayImpact(terrainTilemap.GetCellCenterWorld(cell), direction, kind);
+        if (CameraShakeController.Instance != null)
+            CameraShakeController.Instance.ShakeAttackImpact(kind);
+    }
+
     private bool IsBoss(EnemyBase enemy) {
         return
             enemy is BossEnemy ||
@@ -297,6 +375,7 @@ public class PlayerGridController : MonoBehaviour
     }
     private void AttackEnemy(Vector2Int direction,Vector3Int targetCell,EnemyBase enemy) {
         isBusy = true;
+        var completion = new AttackCompletion();
 
 
         weaponView.PlayAttack(
@@ -323,7 +402,7 @@ public class PlayerGridController : MonoBehaviour
 
                 bool killed =
                     enemy.TakeDamage(
-                        playerStatus.Attack,
+                        WeaponManager.Instance != null ? WeaponManager.Instance.GetNormalAttack(playerStatus,enemy) : playerStatus.Attack,
                         out int dealtDamage);
 
 
@@ -331,6 +410,10 @@ public class PlayerGridController : MonoBehaviour
                     targetCell,
                     dealtDamage);
 
+
+                if (dealtDamage > 0)
+                    PlayNormalImpact(targetCell, direction, IsBoss(enemy) ? AttackImpactKind.Boss :
+                        killed ? AttackImpactKind.Break : AttackImpactKind.Enemy);
 
                 // =============================
                 // Boss Kill
@@ -344,7 +427,7 @@ public class PlayerGridController : MonoBehaviour
                     }
 
 
-                    MoveDownAfterBossDeath();
+                    CompleteBossDefeat(TrackAttackMovement(completion),enemy);
 
 
                     return;
@@ -355,9 +438,7 @@ public class PlayerGridController : MonoBehaviour
                 // Normal Hit Camera
                 // =============================
 
-                if (CameraShakeController.Instance != null) {
-                    CameraShakeController.Instance.ShakeNormal();
-                }
+
 
 
                 // =============================
@@ -371,7 +452,7 @@ public class PlayerGridController : MonoBehaviour
                     }
 
 
-                    MoveIntoDestroyedCell(targetCell);
+                    MoveIntoDestroyedCell(targetCell, TrackAttackMovement(completion));
 
 
                     return;
@@ -384,6 +465,9 @@ public class PlayerGridController : MonoBehaviour
 
                 enemy.ShowHealthBar();
 
+                // Boss damage is handled by its Spike/Explosion pattern.
+                if (IsBoss(enemy))
+                    return;
 
                 int damage =
                     DamageCalculator.CalculateDamage(enemyAttack,playerStatus.Defense);
@@ -392,12 +476,12 @@ public class PlayerGridController : MonoBehaviour
             },
 
             onComplete: () => {
-                isBusy =
-                    false;
+                completion.AnimationComplete = true;
+                TryCompleteAttack(completion);
             });
     }
 
-    private void MoveIntoDestroyedCell(Vector3Int targetCell) {
+    private void MoveIntoDestroyedCell(Vector3Int targetCell, Action onComplete) {
         // 논리적인 현재 위치 변경
         currentCell = targetCell;
         SetCurrentCell(targetCell);
@@ -412,6 +496,7 @@ public class PlayerGridController : MonoBehaviour
                 if (pickupManager != null) {
                     pickupManager.TryCollect(currentCell, transform);
                 }
+                onComplete?.Invoke();
             });
     }
 
@@ -454,54 +539,159 @@ public class PlayerGridController : MonoBehaviour
         return Vector2Int.zero;
     }
 
-    private void HandleHeldInput(Vector2Int direction) {
-        // 아무 키도 안 누름
-        if (direction == Vector2Int.zero) {
+    private void UpdatePendingDirection(Vector2Int direction) {
+        if (!directionPending)
+            return;
+
+        // A released diagonal must not leave a delayed single-direction action.
+        // Check even after the deadline: an attack or skill may still be busy.
+        if (pendingFromDiagonal && direction == Vector2Int.zero &&
+            !Input.GetKey(KeyCode.LeftArrow) &&
+            !Input.GetKey(KeyCode.RightArrow) &&
+            !Input.GetKey(KeyCode.DownArrow)) {
+            directionPending = false;
             activeHeldDirection = Vector2Int.zero;
-
-            waitingFirstRepeat = false;
-
             return;
         }
 
-        // 새 방향이 입력됨
+        if (Time.time >= pendingDirectionDeadline)
+            return;
 
-        if (direction != activeHeldDirection) {
-            activeHeldDirection = direction;
+        // Freeze a completed diagonal; releasing a key must not lose the tap.
+        if (pendingDirection.x != 0 && pendingDirection.y == -1)
+            return;
 
-            // 다음 행동은 즉시 가능
-            nextHeldActionTime = Time.time;
-
-            waitingFirstRepeat = true;
-        }
-
-
-        // 아직 반복 입력 시간 아님
-        if (Time.time <nextHeldActionTime) {
+        // Preserve the existing neutral result for opposing horizontal keys.
+        if (direction == Vector2Int.zero &&
+            Input.GetKey(KeyCode.LeftArrow) && Input.GetKey(KeyCode.RightArrow)) {
+            directionPending = false;
             return;
         }
 
-
-        TryAction(activeHeldDirection);
-
-
-        // 첫 입력 후에는 약간의 Delay
-        if (waitingFirstRepeat) {
-            nextHeldActionTime = Time.time+ firstRepeatDelay;
-
-            waitingFirstRepeat = false;
-        }
-        else {
-            nextHeldActionTime = Time.time + repeatInterval;
+        if (direction != Vector2Int.zero) {
+            pendingDirection = direction;
+            if (direction.x != 0 && direction.y == -1)
+                pendingFromDiagonal = false;
         }
     }
 
+    private void HandleHeldInput(Vector2Int direction) {
+        if (!directionPending) {
+            if (direction == Vector2Int.zero) {
+                activeHeldDirection = Vector2Int.zero;
+                return;
+            }
+
+            if (direction != activeHeldDirection) {
+                directionPending = true;
+                pendingFromDiagonal = activeHeldDirection.x != 0 &&
+                    activeHeldDirection.y == -1 &&
+                    (direction.x == 0 || direction.y == 0);
+                pendingDirection = direction;
+                pendingDirectionDeadline = Time.time + Mathf.Max(0f, directionCombinationBuffer);
+            }
+        }
+
+        if (directionPending) {
+            bool diagonalReady = pendingDirection.x != 0 && pendingDirection.y == -1;
+            if (!diagonalReady && Time.time < pendingDirectionDeadline)
+                return;
+
+            Vector2Int actionDirection = pendingDirection;
+            directionPending = false;
+            // Track the current keys so a completed tap is not replayed.
+            activeHeldDirection = direction;
+            nextHeldActionTime = Time.time + firstRepeatDelay;
+            TryAction(actionDirection);
+            return;
+        }
+
+        if (Time.time < nextHeldActionTime)
+            return;
+
+        TryAction(activeHeldDirection);
+        nextHeldActionTime = Time.time + repeatInterval;
+    }
+
     private void OnDisable() {
+        IsWaitingForBossPresentation = false;
+        EndBossPresentationLock();
+        AbortDash();
+        if (dashVFX != null) dashVFX.Cancel();
+        directionPending = false;
         moveTween?.Kill();
+    }
+
+    private bool dashRunning;
+    private float dashEndsAt;
+    private int lastDashRefreshFrame = -1;
+    private Coroutine dashCoroutine;
+    private Action dashCompletion;
+
+    public bool TryRefreshDash(float duration) {
+        if (!dashRunning || !inputEnabled || playerStatus.IsDead || Time.timeScale <= 0f ||
+            Time.time >= dashEndsAt || lastDashRefreshFrame == Time.frameCount || duration <= 0f ||
+            RunSkillManager.Instance == null) return false;
+        if (!RunSkillManager.Instance.TryConsumeSkill(SkillType.Dash)) return false;
+        lastDashRefreshFrame = Time.frameCount;
+        dashEndsAt = Time.time + duration;
+        return true;
+    }
+    private void CompleteDashSkill() {
+        Action callback = dashCompletion;
+        dashCompletion = null;
+        callback?.Invoke();
+    }
+    private void AbortDash() {
+        if (!dashRunning) return;
+        if (dashCoroutine != null) StopCoroutine(dashCoroutine);
+        dashCoroutine = null;
+        moveTween?.Kill();
+        if (terrainTilemap != null) transform.position = terrainTilemap.GetCellCenterWorld(currentCell);
+        dashRunning = false;
+        ClearDashSteering();
+        playerStatus.SetInvincible(false);
+        isBusy = false;
+        if (dashVFX != null) dashVFX.Cancel();
+        CompleteDashSkill();
+    }
+    private void OnDestroy() {
+        if (playerStatus != null) playerStatus.OnPlayerDied -= AbortDash;
+        AbortDash();
+    }
+    private Vector2Int dashDirection, dashCandidate;
+    private float dashDirectionDeadline;
+    private bool dashDirectionPending;
+
+    private void UpdateDashSteering(Vector2Int input) {
+        if (input == Vector2Int.zero || input == dashDirection) {
+            dashDirectionPending = false;
+            return;
+        }
+        if (!dashDirectionPending || input != dashCandidate) {
+            dashCandidate = input;
+            dashDirectionDeadline = Time.time + Mathf.Max(0f, directionCombinationBuffer);
+            dashDirectionPending = true;
+        }
+        if ((input.x != 0 && input.y == -1) || Time.time >= dashDirectionDeadline) {
+            dashDirection = input;
+            dashDirectionPending = false;
+        }
+    }
+    private void ClearDashSteering() {
+        dashDirectionPending = false;
+        directionPending = false;
+        pendingFromDiagonal = false;
+        activeHeldDirection = Vector2Int.zero;
     }
 
     private IEnumerator DashRoutine(Vector2Int direction, float duration, float attackPercent,float stepInterval, float dashMoveDuration,Action onComplete) {
         isBusy = true;
+        dashRunning = true;
+        dashDirection = direction;
+        ClearDashSteering();
+        if (dashVFX != null) dashVFX.Begin(direction);
+        SpawnDashEffect(direction);
 
 
         lastDirection = direction;
@@ -511,7 +701,8 @@ public class PlayerGridController : MonoBehaviour
         playerStatus.SetInvincible(true);
 
 
-        float startTime = Time.time;
+        dashEndsAt = Time.time + duration;
+        lastDashRefreshFrame = -1;
 
 
         int dashAttack =Mathf.Max(1, Mathf.RoundToInt(playerStatus.Attack * attackPercent/ 100f));
@@ -521,7 +712,13 @@ public class PlayerGridController : MonoBehaviour
         // Dash 진행
         // ===================================
 
-        while (Time.time - startTime <duration) {
+        bool firstDashTick = true;
+        while (Time.time < dashEndsAt && !playerStatus.IsDead) {
+            if (!firstDashTick) UpdateDashSteering(GetHeldDirection());
+            firstDashTick = false;
+            direction = dashDirection;
+            lastDirection = direction;
+            if (weaponView != null) weaponView.SetDirection(direction);
             Vector3Int directionCell = new Vector3Int(direction.x, direction.y,  0);
 
 
@@ -534,6 +731,7 @@ public class PlayerGridController : MonoBehaviour
 
             if (wallTilemap != null &&
                 wallTilemap.HasTile(targetCell)) {
+                if (dashVFX != null) dashVFX.Contact(terrainTilemap.GetCellCenterWorld(targetCell), direction, true, true);
                 break;
             }
 
@@ -541,7 +739,6 @@ public class PlayerGridController : MonoBehaviour
             bool canMove = false;
 
 
-            bool hitSomething = false;
 
 
             // ===================================
@@ -549,10 +746,10 @@ public class PlayerGridController : MonoBehaviour
             // ===================================
 
             if (enemyManager.TryGetEnemy(targetCell,out EnemyBase enemy)) {
-                hitSomething = true;
 
 
                 bool killed = enemy.TakeDamage(dashAttack,out int dealtDamage);
+                if (dealtDamage > 0 && dashVFX != null) dashVFX.Contact(terrainTilemap.GetCellCenterWorld(targetCell), direction, false, killed);
 
 
                 // Floating Damage
@@ -577,13 +774,16 @@ public class PlayerGridController : MonoBehaviour
                         }
 
 
+                        if (dashVFX != null) dashVFX.End();
                         playerStatus.SetInvincible(false);
 
 
-                        onComplete?.Invoke();
+                        ClearDashSteering();
+                        dashRunning = false;
+                        CompleteDashSkill();
 
 
-                        MoveDownAfterBossDeath();
+                        CompleteBossDefeat(null,enemy);
 
 
                         yield break;
@@ -619,10 +819,10 @@ public class PlayerGridController : MonoBehaviour
 
             else if (terrainTilemap.HasTile(
                 targetCell)) {
-                hitSomething =true;
 
 
                 bool destroyed =terrainManager.DamageTerrain(targetCell,dashAttack,out int dealtDamage);
+                if (dealtDamage > 0 && dashVFX != null) dashVFX.Contact(terrainTilemap.GetCellCenterWorld(targetCell), direction, false, destroyed);
 
 
                 ShowDealtDamage(targetCell, dealtDamage);
@@ -651,10 +851,7 @@ public class PlayerGridController : MonoBehaviour
             // Dash 충돌 Camera
             // ===================================
 
-            if (hitSomething &&
-                CameraShakeController.Instance != null) {
-                CameraShakeController.Instance.ShakeDashImpact();
-            }
+
 
 
             // ===================================
@@ -681,13 +878,16 @@ public class PlayerGridController : MonoBehaviour
         // Dash 종료
         // ===================================
 
+        ClearDashSteering();
+        dashRunning = false;
+        if (dashVFX != null) dashVFX.End();
         playerStatus.SetInvincible(false);
 
 
         isBusy =  false;
 
 
-        onComplete?.Invoke();
+        CompleteDashSkill();
     }
 
     private IEnumerator DashMoveToCell(Vector3Int targetCell,float duration) {
@@ -713,12 +913,24 @@ public class PlayerGridController : MonoBehaviour
         }
     }
 
-    private void MoveDownAfterBossDeath() {
-        if (TryGetBossLandingCell(out Vector3Int landingCell)) {
-            MoveToLandingCell(landingCell);
+    private void CompleteBossDefeat(Action onComplete = null, EnemyBase defeatedBoss = null) {
+        if (defeatedBoss is BossEnemy hades && hades.IsDeathPresentationPlaying) {
+            IsWaitingForBossPresentation = true;
+            StartCoroutine(WaitForHadesPresentation(hades,onComplete));
             return;
         }
+        // Boss defeat no longer moves the player or changes their Grid Cell.
+        if (onComplete != null) onComplete();
+        else isBusy=false;
+    }
 
+    private IEnumerator WaitForHadesPresentation(BossEnemy hades,Action onComplete) {
+        while (hades != null && hades.IsDeathPresentationPlaying && !playerStatus.IsDead) yield return null;
+        IsWaitingForBossPresentation = false;
+        EndBossPresentationLock();
+        if (playerStatus.IsDead || !isActiveAndEnabled) { onComplete?.Invoke(); yield break; }
+        // Release the original attack lock without an automatic descent.
+        CompleteBossDefeat(onComplete);
     }
 
     public bool TryGetBossLandingCell(out Vector3Int landingCell) {
@@ -761,35 +973,6 @@ public class PlayerGridController : MonoBehaviour
 
         return false;
     }
-    private void MoveToLandingCell(Vector3Int landingCell) {
-        isBusy = true;
-
-
-        SetCurrentCell(landingCell);
-
-
-        Vector3 targetPosition =
-            terrainTilemap.GetCellCenterWorld(landingCell);
-
-
-        moveTween?.Kill();
-
-
-        moveTween =
-            transform.DOMove(
-                targetPosition,
-                0.15f)
-            .SetEase(Ease.InQuad)
-            .OnComplete(() => {
-                // 착지 위치에 Pickup이 있으면 획득
-                if (pickupManager != null) {
-                    pickupManager.TryCollect(currentCell,transform);
-                }
-
-
-                isBusy = false;
-            });
-    }
     private void SpawnDashEffect(Vector2Int direction) {
         if (dashEffectPrefab == null)
             return;
@@ -798,10 +981,13 @@ public class PlayerGridController : MonoBehaviour
             transform.position +
             new Vector3(direction.x, direction.y, 0f) * dashEffectOffset;
 
-        DashEffect effect =
-            Instantiate(dashEffectPrefab, spawnPosition, Quaternion.identity);
-
-        effect.Play(spawnPosition, direction);
+        if (dashVFX != null) {
+            dashVFX.PlayLegacy(dashEffectPrefab, spawnPosition, direction);
+        }
+        else {
+            DashEffect effect = Instantiate(dashEffectPrefab, spawnPosition, Quaternion.identity);
+            effect.Play(spawnPosition, direction);
+        }
     }
 
     public bool StartDash(Vector2Int direction,float duration,float attackPercent,float stepInterval,float moveDuration, Action onComplete = null) {
@@ -812,16 +998,25 @@ public class PlayerGridController : MonoBehaviour
             return false;
 
         Debug.Log("Dash 시작");
-        StartCoroutine(DashRoutine(direction,duration,attackPercent,stepInterval,moveDuration,onComplete));
+        dashCompletion = onComplete;
+        dashCoroutine = StartCoroutine(DashRoutine(direction,duration,attackPercent,stepInterval,moveDuration,onComplete));
         return true;
     }
 
-    public void PerformShockwave(int size,float attackPercent) {
+    private readonly EnemyBase[] shockwaveCells = new EnemyBase[49];
+    private readonly Dictionary<EnemyBase, int> shockwaveTargetAttack = new Dictionary<EnemyBase, int>(49);
+    private readonly HashSet<EnemyBase> damagedShockwaveEnemies = new HashSet<EnemyBase>();
+    public static int GetShockwaveCellAttack(int attack, float percent, int dx, int dy, bool attenuateOuter) {
+        float weight = attenuateOuter && Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy)) == 3 ? 0.5f : 1f;
+        return Mathf.Max(1, Mathf.RoundToInt(attack * percent * weight / 100f));
+    }
+
+    public void PerformShockwave(int size,float attackPercent, ShockwaveEffect visual = null, bool attenuateOuter = false) {
         // =============================
         // 크기 보정
         // =============================
 
-        size = Mathf.Max(1,size);
+        size = Mathf.Clamp(size,1,7);
 
 
         if (size % 2 == 0) {
@@ -829,21 +1024,41 @@ public class PlayerGridController : MonoBehaviour
         }
 
 
+        Vector3Int origin = currentCell;
         int half = size / 2;
+        if (visual != null) visual.SetGrid(transform.position, size,
+            terrainTilemap.GetCellCenterWorld(currentCell + Vector3Int.right) - terrainTilemap.GetCellCenterWorld(currentCell),
+            terrainTilemap.GetCellCenterWorld(currentCell + Vector3Int.up) - terrainTilemap.GetCellCenterWorld(currentCell));
 
 
-        int shockwaveAttack = Mathf.Max(1,Mathf.RoundToInt(playerStatus.Attack* attackPercent/ 100f));
+        int attackAtCast = playerStatus.Attack;
 
 
         // 큰 Enemy 중복 타격 방지
-        HashSet<EnemyBase> damagedEnemies = new HashSet<EnemyBase>();
+        damagedShockwaveEnemies.Clear();
+        shockwaveTargetAttack.Clear();
+        // Resolve each multi-cell target's strongest attack before applying damage.
+        int index = 0;
+        for (int x = -half; x <= half; x++) for (int y = -half; y <= half; y++) {
+            Vector3Int cell = origin + new Vector3Int(x, y, 0);
+            shockwaveCells[index] = null;
+            if ((wallTilemap == null || !wallTilemap.HasTile(cell)) && enemyManager.TryGetEnemy(cell, out EnemyBase target)) {
+                int attack = GetShockwaveCellAttack(attackAtCast, attackPercent, x, y, attenuateOuter);
+                shockwaveCells[index] = target;
+                if (!shockwaveTargetAttack.TryGetValue(target, out int previous) || attack > previous)
+                    shockwaveTargetAttack[target] = attack;
+            }
+            index++;
+        }
+        index = 0;
 
 
 
 
         for (int x = -half; x <= half; x++) {
             for (int y = -half;y <= half;y++) {
-                Vector3Int cell =currentCell+ new Vector3Int(x, y,0);
+                Vector3Int cell = origin + new Vector3Int(x, y,0);
+                EnemyBase target = shockwaveCells[index++];
 
 
                 // =============================
@@ -860,11 +1075,13 @@ public class PlayerGridController : MonoBehaviour
                 // Enemy
                 // =============================
 
-                if (enemyManager.TryGetEnemy(cell,out EnemyBase enemy)) {
+                if (target != null) {
+                    EnemyBase enemy = target;
                     // 큰 Enemy가 여러 Cell이어도
                     // 딱 한 번만 공격
-                    if (damagedEnemies.Add(enemy)) {
-                        bool killed = enemy.TakeDamage(shockwaveAttack, out int dealtDamage);
+                    if (damagedShockwaveEnemies.Add(enemy)) {
+                        bool killed = enemy.TakeDamage(shockwaveTargetAttack[enemy], out int dealtDamage);
+                        if (dealtDamage > 0 && visual != null) visual.AddImpact(terrainTilemap.GetCellCenterWorld(cell), dealtDamage, killed || IsBoss(enemy));
 
 
                         ShowDealtDamage(cell,dealtDamage);
@@ -889,7 +1106,7 @@ public class PlayerGridController : MonoBehaviour
                             }
 
 
-                            MoveDownAfterBossDeath();
+                            CompleteBossDefeat(null,enemy);
                         }
 
 
@@ -914,7 +1131,8 @@ public class PlayerGridController : MonoBehaviour
                 // =============================
 
                 if (terrainTilemap.HasTile(cell)) {
-                    bool destroyed = terrainManager.DamageTerrain(cell, shockwaveAttack,out int dealtDamage);
+                    bool destroyed = terrainManager.DamageTerrain(cell, GetShockwaveCellAttack(attackAtCast, attackPercent, x, y, attenuateOuter),out int dealtDamage);
+                    if (dealtDamage > 0 && visual != null) visual.AddImpact(terrainTilemap.GetCellCenterWorld(cell), dealtDamage, destroyed);
 
                     ShowDealtDamage(cell, dealtDamage);
 
@@ -925,8 +1143,17 @@ public class PlayerGridController : MonoBehaviour
                 }
             }
         }
+        System.Array.Clear(shockwaveCells, 0, shockwaveCells.Length);
+        damagedShockwaveEnemies.Clear();
+        shockwaveTargetAttack.Clear();
     }
     private void CaptureSkillInput(Vector2Int direction) {
+        // Q during Dash is a refresh event, never a queued second coroutine.
+        // Process it even when another skill is already queued.
+        if (dashRunning && Input.GetKeyDown(KeyCode.Q)) {
+            if (skillController != null) skillController.TryContinueDash();
+            return;
+        }
         // 이미 먼저 눌린 Skill이 예약되어 있음
         if (skillQueued)
             return;
@@ -999,10 +1226,7 @@ public class PlayerGridController : MonoBehaviour
 
 
             case SkillType.Shield:
-
-                CameraShakeController.Instance
-                    .ShakeShield();
-
+                // Shield activation intentionally has no camera shake.
                 break;
 
 

@@ -19,11 +19,16 @@ public class MainMenuUIController : MonoBehaviour
 
     [SerializeField] private HUDController hudController;
 
+    [SerializeField] private ShopPanelController shopPanel;
+    [SerializeField] private MainMenuPlayTransition playTransition;
+    private bool starting, gameStartCommitted;
+    public bool CanOpenSettings => !starting && menuRoot!=null && menuRoot.activeInHierarchy && (shopPanel==null || !shopPanel.IsShowing);
+    private Tween gameplayStartDelay;
     private void Start() {
         menuRoot.SetActive(true);
 
         readyUI.SetActive(true);
-        playButtonRoot.SetActive(false);
+        playButtonRoot.SetActive(true);
 
         if (gameHUD != null)
             gameHUD.SetActive(false);
@@ -32,41 +37,30 @@ public class MainMenuUIController : MonoBehaviour
             GameState.Ready);
     }
 
-    public void OnReadyPressed() {
-        // 타이틀 + READY 제거
-        readyUI.SetActive(false);
-
-        // Inventory 내려오기
-        inventoryUI.Open();
-
-        // PLAY 등장
-        playButtonRoot.SetActive(true);
-
-        GameFlowController.Instance.SetState(
-            GameState.Inventory);
-    }
-
+    public void OnReadyPressed() {if(!starting && shopPanel!=null)shopPanel.Open();}
     public void OnPlayPressed() {
-        // 중복 입력 방지
+        if(starting || (shopPanel!=null && shopPanel.IsShowing))return;
+        if(GameFlowController.Instance==null || GameFlowController.Instance.CurrentState!=GameState.Ready)return;
+        starting=true;
+        if(playTransition!=null && playTransition.TryPlay(CompletePlayEntrance,CancelPlayEntrance,BeginGameplayCameraPreview))return;
+        CompletePlayEntrance();
+    }
+    private void BeginGameplayCameraPreview() { if(starting && !gameStartCommitted && cameraController!=null)cameraController.SwitchToGameplay(); }
+    private void CancelPlayEntrance() { if(!gameStartCommitted){starting=false;if(cameraController!=null)cameraController.SwitchToMenu();} }
+    private void CompletePlayEntrance() {
+        if(!starting || gameStartCommitted || !isActiveAndEnabled)return;
+        gameStartCommitted=true;
         playButtonRoot.SetActive(false);
-
-        // Inventory부터 접는다.
-        inventoryUI.Close(() => {
-            StartGameplayTransition();
-        });
+        StartGameplayTransition();
+        if(playTransition!=null)playTransition.FinishForGameplay();
     }
     public void ReturnToMenu() {
-        menuRoot.SetActive(true);
-
-        readyUI.SetActive(false);
-        playButtonRoot.SetActive(true);
-
-        if (gameHUD != null) {
-            gameHUD.SetActive(false);
-        }
-
-        GameFlowController.Instance.SetState(
-            GameState.Inventory);
+        gameplayStartDelay?.Kill();gameplayStartDelay=null;
+        if(playTransition!=null)playTransition.CancelAndRestore();
+        gameStartCommitted=false;
+        starting=false;menuRoot.SetActive(true);readyUI.SetActive(true);playButtonRoot.SetActive(true);
+        if(gameHUD!=null)gameHUD.SetActive(false);
+        GameFlowController.Instance.SetState(GameState.Ready);
     }
     private void StartGameplayTransition() {
         // Overlay로 화면을 덮고 있던 메뉴 제거
@@ -85,11 +79,17 @@ public class MainMenuUIController : MonoBehaviour
         }
 
         // 카메라 이동이 어느 정도 끝난 뒤 조작 가능
-        DOVirtual.DelayedCall(
+        gameplayStartDelay = DOVirtual.DelayedCall(
             cameraBlendTime,
             () => {
+                gameplayStartDelay=null;
+                if(!starting || !gameStartCommitted || !isActiveAndEnabled)return;
                 GameFlowController.Instance.SetState(
                     GameState.Playing);
             });
+    }
+    private void OnDisable() {
+        gameplayStartDelay?.Kill();gameplayStartDelay=null;
+        if(playTransition!=null)playTransition.CancelAndRestore();
     }
 }

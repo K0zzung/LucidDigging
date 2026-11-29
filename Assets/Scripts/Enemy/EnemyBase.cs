@@ -3,6 +3,7 @@ using UnityEngine;
 
 public class EnemyBase : MonoBehaviour
 {
+    public EnemyCombatCategory CombatCategory => data != null ? data.combatCategory : EnemyCombatCategory.Monster;
     [Header("Data")]
     [SerializeField]
     protected EnemyData data;
@@ -40,11 +41,15 @@ public class EnemyBase : MonoBehaviour
     private EnemyHealthBar healthBarInstance;
 
     protected virtual bool UseNormalKillSound => true;
+    protected virtual bool UsesDepthHpScaling => true;
+    protected virtual bool UseWorldHealthBar => true;
+    protected virtual bool TryPreventDeath() => false;
     // =========================================================
     // Runtime
     // =========================================================
 
     protected EnemyManager enemyManager;
+    private bool experienceGranted;
 
 
     public Vector3Int Cell {
@@ -53,8 +58,15 @@ public class EnemyBase : MonoBehaviour
     }
 
 
-    public Vector2Int FootprintSize =>
-        data.footprintSize;
+    private Vector2Int placementFootprint;
+    public Vector2Int FootprintSize => placementFootprint.x>0 && placementFootprint.y>0
+        ? placementFootprint : data.footprintSize;
+    // Per-instance placement only; never mutate the shared EnemyData asset.
+    public bool TrySetPlacementFootprint(Vector2Int size) {
+        if(enemyManager!=null || size.x<1 || size.y<1)return false;
+        placementFootprint=size;
+        return true;
+    }
 
 
     public int MaxHP {
@@ -91,9 +103,9 @@ public class EnemyBase : MonoBehaviour
 
 
         float multiplier =
-            DifficultyManager.Instance
-                .GetEnemyHpMultiplier(
-                    depth);
+            UsesDepthHpScaling
+                ? DifficultyManager.Instance.GetEnemyHpMultiplier(depth)
+                : 1f;
 
 
         // 이번 Enemy의 실제 최대 HP
@@ -111,6 +123,7 @@ public class EnemyBase : MonoBehaviour
 
         IsDead =
             false;
+        experienceGranted = false;
 
 
         Debug.Log(
@@ -123,6 +136,14 @@ public class EnemyBase : MonoBehaviour
     // =========================================================
     // Damage
     // =========================================================
+    private int enemyDamageDepth;
+    // Preserve virtual damage/death behavior while withholding player kill XP for this hit.
+    public bool TakeDamageFromEnemy(int attack) {
+        enemyDamageDepth++;
+        try {return TakeDamage(attack);}
+        finally {enemyDamageDepth--;}
+    }
+
     public virtual bool TakeDamage(
     int attack) {
         return TakeDamage(
@@ -138,7 +159,7 @@ public class EnemyBase : MonoBehaviour
             0;
 
 
-        if (IsDead)
+        if (IsDead || experienceGranted)
             return false;
 
 
@@ -164,11 +185,18 @@ public class EnemyBase : MonoBehaviour
         // Death
         // =============================
 
+        if (CurrentHP <= 0 && TryPreventDeath()) return false;
         if (CurrentHP <= 0) {
             HideHealthBar();
 
 
+            // Claim before virtual death handling to guard repeated/reentrant damage.
+            experienceGranted = true;
             Die();
+
+            if (enemyDamageDepth == 0 && RunProgression.Instance != null) {
+                RunProgression.Instance.AddExperience(data.experienceReward);
+            }
 
 
             return true;
@@ -306,6 +334,7 @@ public class EnemyBase : MonoBehaviour
     // =========================================================
 
     public void ShowHealthBar() {
+        if (!UseWorldHealthBar) return;
         if (IsDead)
             return;
 
