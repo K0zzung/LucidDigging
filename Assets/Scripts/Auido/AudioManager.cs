@@ -84,6 +84,8 @@ public partial class AudioManager : MonoBehaviour
 
     [SerializeField]
     private AudioClip uiClickSFX;
+    [SerializeField, Range(0f,1f)] private float uiClickVolume = .65f;
+    private int lastUiClickFrame = -1;
 
 
     [Header("Mixer Snapshot")]
@@ -253,8 +255,10 @@ public partial class AudioManager : MonoBehaviour
 
 
     public void PlayUIClick() {
+        if(lastUiClickFrame==Time.frameCount)return;
+        lastUiClickFrame=Time.frameCount;
         PlayUI(
-            uiClickSFX);
+            uiClickSFX,uiClickVolume);
     }
 
     public void EnterGameplayAudio() {

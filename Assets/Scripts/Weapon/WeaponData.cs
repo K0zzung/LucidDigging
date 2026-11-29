@@ -88,7 +88,7 @@ public class WeaponData : ScriptableObject
         weaponId;
 
     public string WeaponName =>
-        weaponName;
+        KoreanUI.Display(weaponName);
 
     public int AdditionalAttack =>
         additionalAttack;

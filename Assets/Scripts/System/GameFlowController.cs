@@ -184,6 +184,9 @@ public partial class GameFlowController : MonoBehaviour
 
         return false;
     }
+    public void RetryFromResults() {
+        if(gameOverUI!=null && gameOverUI.IsReadyForRetry && CurrentState==GameState.GameOver)RetryRun();
+    }
     private void RetryRun() {
         if (isRetrying)
             return;

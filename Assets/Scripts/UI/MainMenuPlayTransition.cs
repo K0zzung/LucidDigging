@@ -1,4 +1,5 @@
 using System;
+using Cinemachine;
 using DG.Tweening;
 using UnityEngine;
 using UnityEngine.UI;
@@ -17,6 +18,14 @@ public sealed class MainMenuPlayTransition : MonoBehaviour
     [SerializeField] private CanvasGroup menuInputGroup;
     [SerializeField] private CanvasGroup[] menuButtonGroups;
     [SerializeField] private CanvasGroup titleLogo;
+    [Header("Gameplay handoff")]
+    [SerializeField] private Transform gameplayPlayer;
+    [SerializeField] private CinemachineVirtualCamera gameplayCamera;
+    [SerializeField] private CanvasGroup backgroundGroup;
+    [SerializeField, Min(.01f)] private float backgroundCrossfadeDuration=.22f;
+    private float backgroundAlpha;
+    private RectTransform canvasRect;
+
     [Header("Collapse / UI reference units")]
     [SerializeField, Min(0f)] private float anticipationDuration = .1f;
     [SerializeField, Min(0f)] private float anticipationDistance = 10f;
@@ -26,8 +35,8 @@ public sealed class MainMenuPlayTransition : MonoBehaviour
         new Keyframe(0f, 0f, 0f, 0f), new Keyframe(1f, 1f, 2f, 2f));
     [Header("Descent / UI reference units")]
     [SerializeField, Min(.01f)] private float descendDuration = .85f;
-    [SerializeField, Min(0f)] private float backgroundMoveDistance = 220f;
-    [SerializeField, Min(1f)] private float backgroundScaleMultiplier = 1.3f;
+    [SerializeField, Min(0f)] private float backgroundMoveDistance = 1100f;
+    [SerializeField, Min(1f)] private float backgroundScaleMultiplier = 2.1f;
     [SerializeField] private AnimationCurve descendCurve = AnimationCurve.EaseInOut(0f, 0f, 1f, 1f);
     [SerializeField, Min(0f)] private float fadeDelay = .1f;
     [SerializeField, Min(.01f)] private float fadeDuration = .5f;
@@ -66,7 +75,7 @@ public sealed class MainMenuPlayTransition : MonoBehaviour
         mainCamera.backgroundColor = menuBackgroundColor;
         backdropApplied = true;
     }
-    public bool TryPlay(Action completed, Action canceled) {
+    public bool TryPlay(Action completed, Action canceled, Action beginCameraBlend = null) {
         if (busy || !isActiveAndEnabled || playerPreview == null || background == null ||
             menuRoot == null || !menuRoot.activeInHierarchy) return false;
         Capture();
@@ -74,6 +83,14 @@ public sealed class MainMenuPlayTransition : MonoBehaviour
         if (playButton != null) playButton.interactable = false;
         if (shopButton != null) shopButton.interactable = false;
         if (menuInputGroup != null) { menuInputGroup.interactable = false; menuInputGroup.blocksRaycasts = true; }
+        canvasRect=(RectTransform)background.GetComponentInParent<Canvas>().rootCanvas.transform;
+        Vector2 landingAnchor=previewPosition+Vector2.down*Mathf.Max(anticipationDistance,dropDistance);
+        if(gameplayPlayer && gameplayCamera){
+            Vector2 start=PreviewCanvasCenter();
+            Vector2 next=Vector2.Lerp(start,GameplayCanvasPoint(),.65f);
+            landingAnchor=AnchorForCanvasPoint(next);
+        }
+        Vector2 dropCanvasPoint=Vector2.zero;
         float anticipation = Mathf.Max(0f, anticipationDuration);
         float drop = Mathf.Max(.01f, dropDuration);
         float descend = Mathf.Max(.01f, descendDuration);
@@ -82,11 +99,22 @@ public sealed class MainMenuPlayTransition : MonoBehaviour
             sequence.Append(playerPreview.DOAnchorPos(previewPosition + Vector2.down * anticipationDistance, anticipation).SetEase(Ease.InSine));
             if (CanMoveFloor()) sequence.Join(optionalFloor.DOAnchorPos(floorPosition + Vector2.down * anticipationDistance, anticipation).SetEase(Ease.InSine));
         }
-        sequence.Append(playerPreview.DOAnchorPos(previewPosition + Vector2.down * Mathf.Max(anticipationDistance, dropDistance), drop).SetEase(dropCurve));
+        sequence.Append(playerPreview.DOAnchorPos(landingAnchor, drop).SetEase(dropCurve));
         if (CanMoveFloor()) sequence.Join(optionalFloor.DOAnchorPos(floorPosition + Vector2.down * Mathf.Max(anticipationDistance, dropDistance), drop).SetEase(dropCurve));
         float phaseC = anticipation + drop;
+        sequence.AppendCallback(()=>{dropCanvasPoint=PreviewCanvasCenter();beginCameraBlend?.Invoke();});
         sequence.Append(background.DOAnchorPos(backgroundPosition + Vector2.up * backgroundMoveDistance, descend).SetEase(descendCurve));
         sequence.Join(background.DOScale(backgroundScale * SafeBackgroundScale(), descend).SetEase(descendCurve));
+        if(gameplayPlayer && gameplayCamera)sequence.Join(DOTween.To(()=>0f,t=>{
+            // BG moves first; reproject into its new space so the authored RawImage lands on the real player.
+            if(playerPreview.IsChildOf(background)){
+                float factor=background.localScale.x/Mathf.Max(.0001f,backgroundScale.x);
+                playerPreview.localScale=previewScale/Mathf.Max(.0001f,factor);
+            }
+            playerPreview.anchoredPosition=AnchorForCanvasPoint(Vector2.Lerp(dropCanvasPoint,GameplayCanvasPoint(),t));
+        },1f,descend).SetEase(descendCurve));
+        if(backgroundGroup){float crossfade=Mathf.Min(backgroundCrossfadeDuration,descend);
+            sequence.Insert(phaseC+descend-crossfade,backgroundGroup.DOFade(0f,crossfade));}
         float startFade = phaseC + Mathf.Clamp(fadeDelay, 0f, descend - .001f);
         float fadeTime = Mathf.Min(Mathf.Max(.01f, fadeDuration), phaseC + descend - startFade);
         for (int i = 0; i < fadeTargets.Length; i++)
@@ -122,7 +150,28 @@ public sealed class MainMenuPlayTransition : MonoBehaviour
             for (int j = 0; j < i; j++) if (fadeTargets[i] == fadeTargets[j]) { fadeTargets[i] = null; break; }
             if (fadeTargets[i] != null) originalAlpha[i] = fadeTargets[i].alpha;
         }
+        if(backgroundGroup)backgroundAlpha=backgroundGroup.alpha;
         hasSnapshot = true;
+    }
+    private Vector2 PreviewCanvasCenter() {
+        return canvasRect.InverseTransformPoint(playerPreview.TransformPoint(playerPreview.rect.center));
+    }
+    private Vector2 AnchorForCanvasPoint(Vector2 point) {
+        var parent=playerPreview.parent;
+        Vector3 destination=parent.InverseTransformPoint(canvasRect.TransformPoint(point));
+        Vector3 center=parent.InverseTransformPoint(playerPreview.TransformPoint(playerPreview.rect.center));
+        return playerPreview.anchoredPosition+(Vector2)(destination-center);
+    }
+    private Vector2 GameplayCanvasPoint() {
+        var state=gameplayCamera.State;
+        Vector3 delta=gameplayPlayer.position-state.FinalPosition;
+        Quaternion inverse=Quaternion.Inverse(state.FinalOrientation);
+        Vector3 local=inverse*delta;
+        float height=Mathf.Max(.001f,state.Lens.OrthographicSize*2);
+        float aspect=mainCamera?mainCamera.aspect:Screen.width/(float)Mathf.Max(1,Screen.height);
+        Vector2 viewport=new Vector2(.5f+local.x/(height*aspect),.5f+local.y/height);
+        Rect rect=canvasRect.rect;
+        return new Vector2(rect.xMin+rect.width*viewport.x,rect.yMin+rect.height*viewport.y);
     }
     private float SafeBackgroundScale() {
         float result = Mathf.Max(1f, backgroundScaleMultiplier);
@@ -153,6 +202,7 @@ public sealed class MainMenuPlayTransition : MonoBehaviour
         if (!hasSnapshot) return;
         hasSnapshot = false;
         if (playerPreview != null) { playerPreview.anchoredPosition = previewPosition; playerPreview.localScale = previewScale; }
+        if(backgroundGroup)backgroundGroup.alpha=backgroundAlpha;
         if (background != null) { background.anchoredPosition = backgroundPosition; background.localScale = backgroundScale; }
         if (optionalFloor != null) { optionalFloor.anchoredPosition = floorPosition; optionalFloor.localScale = floorScale; }
         if (playButton != null) playButton.interactable = playInteractable;

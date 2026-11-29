@@ -41,10 +41,11 @@ public class MainMenuUIController : MonoBehaviour
         if(starting || (shopPanel!=null && shopPanel.IsShowing))return;
         if(GameFlowController.Instance==null || GameFlowController.Instance.CurrentState!=GameState.Ready)return;
         starting=true;
-        if(playTransition!=null && playTransition.TryPlay(CompletePlayEntrance,CancelPlayEntrance))return;
+        if(playTransition!=null && playTransition.TryPlay(CompletePlayEntrance,CancelPlayEntrance,BeginGameplayCameraPreview))return;
         CompletePlayEntrance();
     }
-    private void CancelPlayEntrance() { if(!gameStartCommitted)starting=false; }
+    private void BeginGameplayCameraPreview() { if(starting && !gameStartCommitted && cameraController!=null)cameraController.SwitchToGameplay(); }
+    private void CancelPlayEntrance() { if(!gameStartCommitted){starting=false;if(cameraController!=null)cameraController.SwitchToMenu();} }
     private void CompletePlayEntrance() {
         if(!starting || gameStartCommitted || !isActiveAndEnabled)return;
         gameStartCommitted=true;

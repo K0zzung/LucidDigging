@@ -1226,10 +1226,7 @@ public class PlayerGridController : MonoBehaviour
 
 
             case SkillType.Shield:
-
-                CameraShakeController.Instance
-                    .ShakeShield();
-
+                // Shield activation intentionally has no camera shake.
                 break;
 
 

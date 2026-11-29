@@ -240,12 +240,12 @@ MonoBehaviour:
   visualLiftCells: 1
   breathScaleY: 0.012
   jawTravel: 0.14
+  awakeningCameraDuration: 0.65
+  awakeningMessageFont: {fileID: 11400000, guid: 7318f80099aff7a40930834c98a9b305, type: 2}
   awakeningLightColor: {r: 0.92, g: 0.94, b: 0.98, a: 1}
   hadesBattleBackgroundColor: {r: 0.18, g: 0.2, b: 0.26, a: 1}
   awakeningBackgroundFlashes: 2
   awakeningBackgroundStep: 0.18
-  awakeningCameraDuration: 0.65
-  awakeningMessageFont: {fileID: 11400000, guid: 7318f80099aff7a40930834c98a9b305, type: 2}
   wakeFrames:
   - {fileID: -832574569, guid: 1b7590a948b912c40ba8e529924bd72b, type: 3}
   - {fileID: 484909276, guid: 0e6901e906e35e54fbc682d3494a4ce2, type: 3}

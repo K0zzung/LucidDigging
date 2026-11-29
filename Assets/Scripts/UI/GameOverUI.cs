@@ -61,6 +61,7 @@ public class GameOverUI : MonoBehaviour
     private float sectionDelay = 0.15f;
 
 
+    [SerializeField] private TMP_Text recordBadge;
     private Sequence showSequence;
 
     private Vector2 currencyOriginalPosition;
@@ -125,6 +126,8 @@ public class GameOverUI : MonoBehaviour
                 0);
 
 
+        bool newRecord = depth > bestDepth;
+        if(recordBadge!=null) { recordBadge.gameObject.SetActive(newRecord); recordBadge.transform.localScale=Vector3.one; }
         if (depth > bestDepth) {
             bestDepth =
                 depth;
@@ -423,6 +426,10 @@ public class GameOverUI : MonoBehaviour
             });
 
 
+        if(newRecord && recordBadge!=null) {
+            showSequence.Insert(.7f, recordBadge.transform.DOScale(1.13f,.24f).SetLoops(4,LoopType.Yoyo).SetEase(Ease.OutQuad));
+        }
+        showSequence.SetUpdate(true);
         showSequence.OnComplete(
             () => {
                 if (canvasGroup != null) {
@@ -525,6 +532,12 @@ public class GameOverUI : MonoBehaviour
             false);
     }
 
+
+    public void ReturnFromResults() {
+        if(!IsReadyForRetry)return;
+        var flow=FindObjectOfType<GameFlowController>();
+        if(flow!=null)flow.RetryFromResults();
+    }
 
     private void OnDisable() {
         IsReadyForRetry = false;

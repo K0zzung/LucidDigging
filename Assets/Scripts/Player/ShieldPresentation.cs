@@ -7,6 +7,10 @@ using UnityEngine.UI;
 [RequireComponent(typeof(PlayerSkillController))]
 public sealed class ShieldPresentation : MonoBehaviour
 {
+    [Header("Authored Shield Buff UI")]
+    [SerializeField] private GameObject authoredBuffRoot;
+    [SerializeField] private TMP_Text authoredTimeText;
+
     [Header("Existing art")]
     [SerializeField] private Sprite buffIcon;
     [SerializeField] private TMP_FontAsset font;
@@ -102,6 +106,13 @@ public sealed class ShieldPresentation : MonoBehaviour
     }
 
     private void BuildHUD() {
+        if(authoredBuffRoot!=null && authoredTimeText!=null) {
+            tile=authoredBuffRoot;
+            seconds=authoredTimeText;
+            lastSeconds=-1;
+            tile.SetActive(false);
+            return;
+        }
         var hud = FindObjectOfType<HUDController>();
         canvas = hud != null ? hud.GetComponentInParent<Canvas>() : null;
         if (canvas == null || buffIcon == null || font == null) {
@@ -213,12 +224,12 @@ public sealed class ShieldPresentation : MonoBehaviour
                     seconds.SetText("{0}초", value);
                 }
                 float ratio = Mathf.Clamp01(skills.ShieldRemainingTime / Mathf.Max(0.001f, skills.ShieldDuration));
-                timeFill.rectTransform.anchorMax = new Vector2(ratio, 1f);
+                if(timeFill!=null)timeFill.rectTransform.anchorMax = new Vector2(ratio, 1f);
                 Color accent = value <= 3 ? new Color(1f, 0.72f, 0.35f) : new Color(0.35f, 0.8f, 1f);
-                timeFill.color = accent;
-                seconds.color = value <= 3 ? accent : Color.white;
-                border.color = Color.Lerp(accent, Color.white, flash);
-                UpdateSafeArea();
+                if(timeFill!=null)timeFill.color = accent;
+                if(authoredBuffRoot==null)seconds.color = value <= 3 ? accent : Color.white;
+                if(border!=null)border.color = Color.Lerp(accent, Color.white, flash);
+                if(authoredBuffRoot==null)UpdateSafeArea();
             }
         }
     }

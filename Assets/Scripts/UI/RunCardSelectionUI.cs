@@ -15,6 +15,8 @@ public class RunCardSelectionUI : MonoBehaviour
     [SerializeField] private RunCardRaritySettings raritySettings;
     [SerializeField] private MonoBehaviour selectionHandler;
 
+    [SerializeField] private CardDescriptionStyle descriptionStyle;
+
     [Header("Lucid Fragments - Presentation")]
     [SerializeField] private TMP_FontAsset koreanFont;
     [SerializeField] private Sprite commonFrame;
@@ -139,9 +141,12 @@ public class RunCardSelectionUI : MonoBehaviour
             if(!available){buttons[i].interactable=false;continue;}
             RunCardData card = offeredCards[i];
             names[i].text = card.DisplayName;
+            names[i].color = card.Rarity == RunCardRarity.Nightmare
+                ? new Color(1f, .93f, .35f, 1f) : Color.white;
             effects[i].text = card.HasPenalty
                 ? card.PositiveEffectDescription + "\n<color=#FF8F9C>" + card.PenaltyDescription + "</color>"
                 : card.EffectDescription;
+            ApplyDescriptionStyle(effects[i]);
             Sprite icon = GetIcon(card);
             if (icon == null) {
                 ReportConfigurationError($"Missing icon for {card.Rarity}/{card.EffectType} ({card.Id}).");
@@ -181,6 +186,7 @@ public class RunCardSelectionUI : MonoBehaviour
         selectionAttemptFrame=Time.frameCount;
         UiNumberShortcuts.BlockThisFrame();
         acceptingSelection = false;
+        if(AudioManager.Instance!=null)AudioManager.Instance.PlayUIClick();
         foreach (Button button in buttons) button.interactable = false;
         RunCardData selected = offeredCards[index];
         var handler = selectionHandler as IRunCardSelectionHandler;
@@ -324,7 +330,8 @@ public class RunCardSelectionUI : MonoBehaviour
                 new Vector2(0.925f, 0.77f), 36, koreanFont, TextAlignmentOptions.MidlineLeft);
             effects[i] = CreateLabel("Effect", card, new Vector2(0.255f, 0.235f),
                 new Vector2(0.925f, 0.49f), 28, koreanFont, TextAlignmentOptions.MidlineLeft);
-            effects[i].color = new Color(0.77f, 0.81f, 0.91f, 1f);
+            effects[i].color = new Color(0.88f, 0.91f, 1f, 1f);
+            ApplyDescriptionStyle(effects[i]);
         }
 
         remainingChoices = CreateLabel("RemainingChoices", content, new Vector2(0.06f, 0.135f),
@@ -368,6 +375,27 @@ public class RunCardSelectionUI : MonoBehaviour
     // No pixel reads, asset changes, or forced/recursive canvas rebuilds are needed.
     private void AlignIconsToSlots() {
         if (!IsOpen) return;
+        for(int i=0;i<effects.Length;i++) {
+            var text=effects[i]; if(!text)continue;
+            var card=text.rectTransform.parent as RectTransform;
+            if(!card || card.rect.height<=0)continue;
+            bool lucid=offeredCards!=null && i<offeredCards.Length && offeredCards[i]!=null &&
+                offeredCards[i].Rarity==RunCardRarity.Nightmare;
+            // Lucid's two-line reward/penalty block needs the same upward shift in every slot.
+            // Bound the description against the frame interior, not just its own TMP rectangle.
+            float top=lucid ? .60f : .49f;
+            float bottom=lucid ? .15f : .04f;
+            names[i].rectTransform.anchorMin=new Vector2(.255f,lucid ? .58f : .53f);
+            names[i].rectTransform.anchorMax=new Vector2(.925f,lucid ? .82f : .77f);
+            text.alignment=lucid ? TextAlignmentOptions.TopLeft : TextAlignmentOptions.MidlineLeft;
+            float needed=text.GetPreferredValues(text.text,text.rectTransform.rect.width,float.PositiveInfinity).y+4;
+            var min=text.rectTransform.anchorMin;
+            var max=text.rectTransform.anchorMax;
+            max.y=top;
+            min.y=Mathf.Clamp(top-needed/card.rect.height,bottom,lucid ? .345f : .235f);
+            text.rectTransform.anchorMax=max;
+            text.rectTransform.anchorMin=min;
+        }
         for (int i = 0; i < icons.Length; i++) {
             Image frame = frames[i];
             if (frame == null || frame.sprite == null || iconContainers[i] == null ||
@@ -414,6 +442,11 @@ public class RunCardSelectionUI : MonoBehaviour
         rect.offsetMax = Vector2.zero;
         rect.gameObject.layer = parent.gameObject.layer;
         return rect;
+    }
+
+    private void ApplyDescriptionStyle(TMP_Text text) {
+        if(descriptionStyle!=null)descriptionStyle.Apply(text);
+        else { text.fontSize=28; text.enableAutoSizing=false; text.enableWordWrapping=true; text.overflowMode=TextOverflowModes.Overflow; }
     }
 
     private TMP_Text CreateLabel(string name, Transform parent, Vector2 min, Vector2 max,

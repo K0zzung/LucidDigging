@@ -46,6 +46,8 @@ public class DungeonGenerator : MonoBehaviour
     [SerializeField]
     private Tilemap wallTilemap;
 
+    [SerializeField] private DungeonSurfaceView surfaceView;
+
     [SerializeField]
     private TileBase leftWallTile;
 
@@ -444,6 +446,8 @@ public class DungeonGenerator : MonoBehaviour
             int y =
                 topY - row;
 
+
+            if (surfaceView != null) surfaceView.PaintRow(leftX, y, chunkWidth);
 
             for (int column = 0;
                  column < chunkWidth;

@@ -23,6 +23,7 @@ public class DepthBackgroundController : MonoBehaviour
 
     [SerializeField]
     private Camera mainCamera;
+    [SerializeField] private DungeonWorldFeedback worldFeedback;
 
     [SerializeField]
     private Transform cameraFollowTarget;
@@ -113,6 +114,7 @@ public class DepthBackgroundController : MonoBehaviour
         hadesBackgroundRoutine=null;
     }
     public void EndHadesBackground() {
+        if(worldFeedback!=null)worldFeedback.Clear();
         if(!hadesBackgroundActive)return;
         if(hadesBackgroundRoutine!=null)StopCoroutine(hadesBackgroundRoutine);
         hadesBackgroundRoutine=null;hadesBackgroundActive=false;
@@ -121,7 +123,7 @@ public class DepthBackgroundController : MonoBehaviour
             if(!backgroundOverride)mainCamera.backgroundColor=savedHadesBackground;
         }
     }
-    private void OnDisable() { EndHadesBackground(); }
+    private void OnDisable() { StopAllCoroutines(); EndHadesBackground(); if(worldFeedback!=null)worldFeedback.Clear(); backgroundEffectRoutine=null; backgroundOverride=false; }
 
     private Coroutine backgroundEffectRoutine;
 
@@ -152,6 +154,7 @@ public class DepthBackgroundController : MonoBehaviour
             cameraFollowTarget.position.y;
 
 
+        if(worldFeedback!=null)worldFeedback.Clear();
         UpdateBackgroundColor();
     }
 
@@ -163,6 +166,7 @@ public class DepthBackgroundController : MonoBehaviour
             return;
 
 
+        if(worldFeedback!=null)worldFeedback.Clear();
         UpdateBackgroundColor();
     }
 
@@ -336,6 +340,7 @@ public class DepthBackgroundController : MonoBehaviour
             null;
 
 
+        if(worldFeedback!=null)worldFeedback.Clear();
         UpdateBackgroundColor();
     }
 
@@ -392,7 +397,7 @@ public class DepthBackgroundController : MonoBehaviour
 
         backgroundEffectRoutine =
             null;
-
+        if(worldFeedback!=null)worldFeedback.Clear();
 
         // 중요:
         // Game Over 화면에서는 시작 색으로
@@ -412,6 +417,7 @@ public class DepthBackgroundController : MonoBehaviour
             mainCamera.backgroundColor =
                 to;
 
+            if(worldFeedback!=null)worldFeedback.Apply(to);
             yield break;
         }
 
@@ -437,12 +443,14 @@ public class DepthBackgroundController : MonoBehaviour
                     t);
 
 
+            if(worldFeedback!=null)worldFeedback.Apply(mainCamera.backgroundColor);
             yield return null;
         }
 
 
         mainCamera.backgroundColor =
             to;
+        if(worldFeedback!=null)worldFeedback.Apply(to);
     }
 
 
@@ -465,6 +473,7 @@ public class DepthBackgroundController : MonoBehaviour
             false;
 
 
+        if(worldFeedback!=null)worldFeedback.Clear();
         UpdateBackgroundColor();
     }
 
