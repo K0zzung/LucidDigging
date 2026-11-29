@@ -4,5 +4,6 @@ public enum GameState
     Inventory,
     Playing,
     GameOver,
-    LevelUpSelection
+    LevelUpSelection,
+    Paused
 }

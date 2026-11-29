@@ -134,6 +134,7 @@ public class PlayerSkillController : MonoBehaviour
     public bool TryUseSkill(
         SkillType type,
         Vector2Int direction) {
+        if(GameFlowController.Instance!=null && GameFlowController.Instance.IsPaused)return false;
         if (IsSkillLocked)
             return false;
 

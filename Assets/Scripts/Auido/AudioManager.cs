@@ -2,7 +2,7 @@ using DG.Tweening;
 using UnityEngine;
 using UnityEngine.Audio;
 
-public class AudioManager : MonoBehaviour
+public partial class AudioManager : MonoBehaviour
 {
     public static AudioManager Instance {
         get;
@@ -109,6 +109,7 @@ public class AudioManager : MonoBehaviour
 
     private void Awake() {
         if(bgmSource!=null)bgmVolume=bgmSource.volume;
+        CaptureUserAudioDefaults();
         Instance =
             this;
     }
@@ -159,7 +160,7 @@ public class AudioManager : MonoBehaviour
     public void PlayBGM(
         AudioClip clip) {
         bgmTransition?.Kill(); bgmTransition=null; pendingBGM=null;
-        if(bgmSource!=null)bgmSource.volume=bgmVolume;
+        SetBgmFade(1f);
         if (clip == null)
             return;
 
@@ -203,17 +204,17 @@ public class AudioManager : MonoBehaviour
         bgmTransition?.Kill();pendingBGM=clip;
         bgmTransition=DOTween.Sequence().SetUpdate(true);
         if(bgmSource.clip!=clip || !bgmSource.isPlaying) {
-            bgmTransition.Append(bgmSource.DOFade(0f,bgmFadeOutTime));
+            bgmTransition.Append(DOTween.To(()=>bgmFade,SetBgmFade,0f,bgmFadeOutTime));
             bgmTransition.AppendCallback(()=>{
-                bgmSource.clip=clip;bgmSource.loop=true;bgmSource.volume=0f;bgmSource.Play();
+                bgmSource.clip=clip;bgmSource.loop=true;SetBgmFade(0f);bgmSource.Play();
             });
         }
-        bgmTransition.Append(bgmSource.DOFade(bgmVolume,bgmFadeInTime).SetEase(Ease.OutSine));
+        bgmTransition.Append(DOTween.To(()=>bgmFade,SetBgmFade,1f,bgmFadeInTime).SetEase(Ease.OutSine));
         bgmTransition.OnComplete(()=>{bgmTransition=null;pendingBGM=null;});
     }
     private void OnDisable() {
         bgmTransition?.Kill();bgmTransition=null;pendingBGM=null;hadesMusicOwner=null;
-        if(bgmSource!=null)bgmSource.volume=bgmVolume;
+        SetBgmFade(1f);
     }
 
     public void PlayEnemyKill() {

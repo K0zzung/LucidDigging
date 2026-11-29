@@ -2,7 +2,7 @@ using System;
 using System.Collections;
 using UnityEngine;
 using UnityEngine.SceneManagement;
-public class GameFlowController : MonoBehaviour
+public partial class GameFlowController : MonoBehaviour
 {
     public static GameFlowController Instance {
         get;
@@ -209,6 +209,7 @@ public class GameFlowController : MonoBehaviour
             currentScene.buildIndex);
     }
     private void OnDestroy() {
+        ReleaseManualPause();
         ReleaseLevelUpPause();
         if (playerStatus != null) {
             playerStatus.OnPlayerDied -=
@@ -236,6 +237,8 @@ public class GameFlowController : MonoBehaviour
               RunProgression.Instance != null && RunProgression.Instance.PendingLevelUps > 0)))
             return;
 
+        if (state==GameState.Playing && ownsManualPause)return;
+        if (state!=GameState.Paused)ReleaseManualPause();
         if (state != GameState.LevelUpSelection) ReleaseLevelUpPause();
         else if (!ownsLevelUpPause) {
             timeScaleBeforeLevelUp = Time.timeScale;
@@ -256,6 +259,7 @@ public class GameFlowController : MonoBehaviour
                 break;
 
 
+            case GameState.Paused:
             case GameState.LevelUpSelection:
             case GameState.Inventory:
 

@@ -27,6 +27,7 @@ public sealed class RunInventoryPanel : MonoBehaviour
     private Tween slide;
     private bool hudVisible;
     private bool cardSelectionSuspended;
+    private bool pauseSuspended;
     private bool opened,built,bound;
     private float openedX,closedX;
     private Vector2 lastCanvasSize;
@@ -88,7 +89,7 @@ public sealed class RunInventoryPanel : MonoBehaviour
         bound=false;
     }
     private void Update() {
-        if(!built || !hudVisible || !Playing || Time.timeScale<=0f)return;
+        if(!built || !hudVisible || !Playing || Time.timeScale<=0f || (flow!=null && flow.GameplayInputBlockedThisFrame))return;
         // Pending level-up offers take priority even before the card UI's LateUpdate.
         if(RunProgression.Instance!=null && RunProgression.Instance.PendingLevelUps>0)return;
         if(Input.GetKeyDown(KeyCode.Tab)){Toggle();return;}
@@ -115,7 +116,9 @@ public sealed class RunInventoryPanel : MonoBehaviour
     }
     private void HandleState(GameState state) {
         if(!built)return;
-        if(state==GameState.GameOver){HideWithGameplayHUD();return;}
+        if(state==GameState.Paused){pauseSuspended=true;UiNumberShortcuts.BlockThisFrame();return;}
+        if(state==GameState.Playing && pauseSuspended){pauseSuspended=false;UiNumberShortcuts.BlockThisFrame();Refresh();return;}
+        if(state==GameState.GameOver){pauseSuspended=false;HideWithGameplayHUD();return;}
         if(state==GameState.LevelUpSelection) {
             // Preserve the drawer and its opened/closed state under the card modal.
             cardSelectionSuspended=true;

@@ -20,7 +20,9 @@ public class MainMenuUIController : MonoBehaviour
     [SerializeField] private HUDController hudController;
 
     [SerializeField] private ShopPanelController shopPanel;
-    private bool starting;
+    [SerializeField] private MainMenuPlayTransition playTransition;
+    private bool starting, gameStartCommitted;
+    private Tween gameplayStartDelay;
     private void Start() {
         menuRoot.SetActive(true);
 
@@ -34,12 +36,26 @@ public class MainMenuUIController : MonoBehaviour
             GameState.Ready);
     }
 
-    public void OnReadyPressed() {if(shopPanel!=null)shopPanel.Open();}
+    public void OnReadyPressed() {if(!starting && shopPanel!=null)shopPanel.Open();}
     public void OnPlayPressed() {
         if(starting || (shopPanel!=null && shopPanel.IsShowing))return;
-        starting=true;playButtonRoot.SetActive(false);StartGameplayTransition();
+        if(GameFlowController.Instance==null || GameFlowController.Instance.CurrentState!=GameState.Ready)return;
+        starting=true;
+        if(playTransition!=null && playTransition.TryPlay(CompletePlayEntrance,CancelPlayEntrance))return;
+        CompletePlayEntrance();
+    }
+    private void CancelPlayEntrance() { if(!gameStartCommitted)starting=false; }
+    private void CompletePlayEntrance() {
+        if(!starting || gameStartCommitted || !isActiveAndEnabled)return;
+        gameStartCommitted=true;
+        playButtonRoot.SetActive(false);
+        StartGameplayTransition();
+        if(playTransition!=null)playTransition.FinishForGameplay();
     }
     public void ReturnToMenu() {
+        gameplayStartDelay?.Kill();gameplayStartDelay=null;
+        if(playTransition!=null)playTransition.CancelAndRestore();
+        gameStartCommitted=false;
         starting=false;menuRoot.SetActive(true);readyUI.SetActive(true);playButtonRoot.SetActive(true);
         if(gameHUD!=null)gameHUD.SetActive(false);
         GameFlowController.Instance.SetState(GameState.Ready);
@@ -61,11 +77,17 @@ public class MainMenuUIController : MonoBehaviour
         }
 
         // 카메라 이동이 어느 정도 끝난 뒤 조작 가능
-        DOVirtual.DelayedCall(
+        gameplayStartDelay = DOVirtual.DelayedCall(
             cameraBlendTime,
             () => {
+                gameplayStartDelay=null;
+                if(!starting || !gameStartCommitted || !isActiveAndEnabled)return;
                 GameFlowController.Instance.SetState(
                     GameState.Playing);
             });
+    }
+    private void OnDisable() {
+        gameplayStartDelay?.Kill();gameplayStartDelay=null;
+        if(playTransition!=null)playTransition.CancelAndRestore();
     }
 }

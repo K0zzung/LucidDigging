@@ -76,6 +76,7 @@ public class PlayerGridController : MonoBehaviour
         if (bossPresentationLocked) transform.position = bossPresentationPosition;
     }
     private bool isBusy;
+    public bool IsBossPresentationInProgress => bossPresentationRequested || bossPresentationLocked;
     public bool IsActionInProgress => bossPresentationRequested || bossPresentationLocked || HasActiveAction;
     public bool IsReadyForBossPresentation => !HasActiveAction;
     private bool HasActiveAction => isBusy || skillQueued ||
@@ -134,6 +135,7 @@ public class PlayerGridController : MonoBehaviour
 
 
     private void Update() {
+        if(GameFlowController.Instance!=null && GameFlowController.Instance.GameplayInputBlockedThisFrame)return;
         if (bossPresentationRequested || bossPresentationLocked || !inputEnabled || playerStatus == null || playerStatus.IsDead)
             return;
 
