@@ -112,6 +112,7 @@ public partial class AudioManager : MonoBehaviour
     private void Awake() {
         if(bgmSource!=null)bgmVolume=bgmSource.volume;
         CaptureUserAudioDefaults();
+        SetBgmFade(bgmFade);
         Instance =
             this;
     }

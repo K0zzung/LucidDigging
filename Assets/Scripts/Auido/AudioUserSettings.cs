@@ -3,6 +3,8 @@ using UnityEngine;
 // Keep existing mixer routing/snapshots and multiply the existing BGM fade envelope.
 public partial class AudioManager
 {
+    [Header("BGM base loudness")]
+    [SerializeField, Range(0f,1f)] private float bgmBaseGain = .4f;
     private float bgmFade = 1f, userBgm = 1f;
     private float originalSfxVolume = 1f, originalUiVolume = 1f;
     private void CaptureUserAudioDefaults() {
@@ -11,7 +13,7 @@ public partial class AudioManager
     }
     private void SetBgmFade(float value) {
         bgmFade = Mathf.Clamp01(value);
-        if (bgmSource != null) bgmSource.volume = bgmVolume * userBgm * bgmFade;
+        if (bgmSource != null) bgmSource.volume = bgmVolume * bgmBaseGain * userBgm * bgmFade;
     }
     public void ApplyUserAudioLevels(float music, float effects) {
         userBgm = Mathf.Clamp01(music);

@@ -43,7 +43,7 @@ public static class BuildDreamResults
         Text("DepthLabel",depthCard,"이번 탐사 깊이",new Vector2(0,86),new Vector2(650,50),30,pale);
         var depth=Text("DepthValue",depthCard,"0m",new Vector2(0,3),new Vector2(680,120),92,cyan);
         var bestRoot=Rect("BestRecord",depthCard,new Vector2(0,-92),new Vector2(690,55));
-        Text("BestLabel",bestRoot,"BEST",new Vector2(-160,0),new Vector2(220,50),28,gold);
+        Text("BestLabel",bestRoot,"Best",new Vector2(-160,0),new Vector2(220,50),28,gold);
         var best=Text("BestValue",bestRoot,"0m",new Vector2(75,0),new Vector2(280,55),35,gold);
         var record=Text("NewRecordBadge",panel,"NEW RECORD!",new Vector2(0,60),new Vector2(640,70),40,gold);record.gameObject.SetActive(false);
         Text("FragmentsTitle",panel,"획득한 꿈의 파편",new Vector2(0,-60),new Vector2(700,60),33,pale);

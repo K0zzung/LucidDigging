@@ -1653,7 +1653,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 0
+  m_IsActive: 1
 --- !u!224 &73357238
 RectTransform:
   m_ObjectHideFlags: 0
@@ -9609,7 +9609,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 0
+  m_IsActive: 1
 --- !u!224 &574747148
 RectTransform:
   m_ObjectHideFlags: 0
@@ -12391,7 +12391,7 @@ RectTransform:
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
   m_AnchoredPosition: {x: 0, y: 0}
-  m_SizeDelta: {x: 1080, y: 1920.5217}
+  m_SizeDelta: {x: 1080.0001, y: 1919.6014}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &682240809
 MonoBehaviour:
@@ -19706,6 +19706,7 @@ MonoBehaviour:
   gameOverSnapshot: {fileID: 964866629034554946, guid: 8610335d96b16174480766e1d66fdabb, type: 2}
   snapshotTransitionTime: 0.15
   itemPickupSFX: {fileID: 8300000, guid: ca870dda89e04b547801fd3845841a2a, type: 3}
+  bgmBaseGain: 0.4
 --- !u!114 &1032515636
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -22713,8 +22714,8 @@ MonoBehaviour:
   - {fileID: 4250940156605680583, guid: 622d2a3f80897d049b9aa7c31caab28c, type: 3}
   - {fileID: -8219823876015494212, guid: 9ff77ffcecd044c4f93ffebf5e266449, type: 3}
   - {fileID: 1542808189364375019, guid: dea020ec545080d46b82813d95b911b7, type: 3}
-  itemSpawnChance: 0.05
-  firstBossDepth: 11
+  itemSpawnChance: 0.03
+  firstBossDepth: 333
   firstBossPrefab: {fileID: 9220582682763254033, guid: c2a7cd4e6b54951429dc61b16d017636, type: 3}
   bossActivationLeadDepth: 8
   secondBossDepth: 666
