@@ -14,7 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   enemyName: Hades
   combatCategory: 0
-  maxHP: 1
+  maxHP: 6666
   attack: 350
   defense: 25
   experienceReward: 350

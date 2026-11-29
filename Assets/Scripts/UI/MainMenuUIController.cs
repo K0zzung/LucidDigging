@@ -22,6 +22,7 @@ public class MainMenuUIController : MonoBehaviour
     [SerializeField] private ShopPanelController shopPanel;
     [SerializeField] private MainMenuPlayTransition playTransition;
     private bool starting, gameStartCommitted;
+    public bool CanOpenSettings => !starting && menuRoot!=null && menuRoot.activeInHierarchy && (shopPanel==null || !shopPanel.IsShowing);
     private Tween gameplayStartDelay;
     private void Start() {
         menuRoot.SetActive(true);

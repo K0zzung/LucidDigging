@@ -112,7 +112,9 @@ public partial class AudioManager : MonoBehaviour
     private void Awake() {
         if(bgmSource!=null)bgmVolume=bgmSource.volume;
         CaptureUserAudioDefaults();
-        SetBgmFade(bgmFade);
+        ApplyUserAudioLevels(
+            PlayerPrefs.GetFloat(GameSettingsController.MusicKey, GameSettingsController.DefaultAudioVolume),
+            PlayerPrefs.GetFloat(GameSettingsController.EffectsKey, GameSettingsController.DefaultAudioVolume));
         Instance =
             this;
     }

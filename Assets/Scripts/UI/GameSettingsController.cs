@@ -7,6 +7,7 @@ using UnityEngine.UI;
 [DefaultExecutionOrder(-300)]
 public sealed class GameSettingsController : MonoBehaviour
 {
+    public const float DefaultAudioVolume = .5f;
     public const string BrightnessKey = "Settings.Brightness";
     public const string MasterKey = "Settings.MasterVolume";
     public const string MusicKey = "Settings.BGMVolume";
@@ -24,9 +25,9 @@ public sealed class GameSettingsController : MonoBehaviour
 
     private void Awake() {
         Brightness = Mathf.Clamp(PlayerPrefs.GetFloat(BrightnessKey, 1f), .5f, 1.3f);
-        Master = Mathf.Clamp01(PlayerPrefs.GetFloat(MasterKey, 1f));
-        Music = Mathf.Clamp01(PlayerPrefs.GetFloat(MusicKey, 1f));
-        Effects = Mathf.Clamp01(PlayerPrefs.GetFloat(EffectsKey, 1f));
+        Master = Mathf.Clamp01(PlayerPrefs.GetFloat(MasterKey, DefaultAudioVolume));
+        Music = Mathf.Clamp01(PlayerPrefs.GetFloat(MusicKey, DefaultAudioVolume));
+        Effects = Mathf.Clamp01(PlayerPrefs.GetFloat(EffectsKey, DefaultAudioVolume));
         if (brightnessVolume != null && brightnessVolume.sharedProfile != null)
             brightnessVolume.profile.TryGet(out adjustments);
         if(brightnessSlider!=null)brightnessSlider.onValueChanged.AddListener(SetBrightness);
