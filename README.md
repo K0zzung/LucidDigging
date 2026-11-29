@@ -1,5 +1,3 @@
-# 111Assignment1655m
-
 # Lucid Digging
 
 **Unity 2D Action Roguelite | AI-Assisted Refactoring & Gameplay Improvement**
