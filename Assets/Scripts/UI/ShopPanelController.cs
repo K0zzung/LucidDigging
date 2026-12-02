@@ -36,6 +36,8 @@ public sealed class ShopPanelController : MonoBehaviour {
     private readonly Vector3[] corners=new Vector3[4];
     private CurrencyManager currency;
     private PermanentUpgradeManager upgrades;
+    private ShopEquipmentPanel[] equipmentPanels;
+    private ShopSkillPanel[] skillPanels;
     public bool IsOpen => showing && !transitioning && panel!=null && panel.gameObject.activeInHierarchy && isActiveAndEnabled;
     public bool IsShowing => showing || transitioning;
     public bool IsEquipmentTabOpen => IsOpen && selectedTab==1;
@@ -65,6 +67,8 @@ public sealed class ShopPanelController : MonoBehaviour {
         foreach(var text in panel.GetComponentsInChildren<TMP_Text>(true))text.raycastTarget=false;
         if(costIcon!=null)costIcon.raycastTarget=false;
         if(selectedStatIcon!=null)selectedStatIcon.raycastTarget=false;
+        equipmentPanels=panel.GetComponentsInChildren<ShopEquipmentPanel>(true);
+        skillPanels=panel.GetComponentsInChildren<ShopSkillPanel>(true);
         ConfigurePlayerPreview();
         initialized=true;panelGroup.interactable=false;panelGroup.blocksRaycasts=false;
         panel.anchoredPosition=ClosedPosition();
@@ -107,11 +111,11 @@ public sealed class ShopPanelController : MonoBehaviour {
         if(bound)return;
         currency=CurrencyManager.Instance;upgrades=PermanentUpgradeManager.Instance;
         if(currency==null || upgrades==null)return;
-        currency.OnCurrencyChanged+=Refresh;upgrades.OnUpgradeLevelChanged+=UpgradeChanged;bound=true;
+        currency.OnCurrencyChanged+=CurrencyChanged;upgrades.OnUpgradeLevelChanged+=UpgradeChanged;bound=true;
     }
     private void Unbind() {
         if(!bound)return;
-        if(currency!=null)currency.OnCurrencyChanged-=Refresh;
+        if(currency!=null)currency.OnCurrencyChanged-=CurrencyChanged;
         if(upgrades!=null)upgrades.OnUpgradeLevelChanged-=UpgradeChanged;
         bound=false;
     }
@@ -128,7 +132,7 @@ public sealed class ShopPanelController : MonoBehaviour {
         panelGroup.interactable=false;panelGroup.blocksRaycasts=true;
         panel.anchoredPosition=ClosedPosition();
         selectedTab=0;selectedStat=PermanentUpgradeType.HP;
-        flow.SetState(GameState.Inventory);ApplySelection();Refresh();
+        flow.SetState(GameState.Inventory);ApplySelection();Refresh();RefreshHiddenTabs();
         slide=panel.DOAnchorPos(openPosition,slideDuration).SetUpdate(true).SetEase(Ease.OutCubic).OnComplete(()=>{
             slide=null;transitioning=false;panelGroup.interactable=true;Refresh();
         });
@@ -181,29 +185,57 @@ public sealed class ShopPanelController : MonoBehaviour {
             statButtons[i].image.color=selected?original:new Color(.45f,.45f,.45f,original.a);
         }
     }
-    private void UpgradeChanged(PermanentUpgradeType type,int level){Refresh();}
+    private void UpgradeChanged(PermanentUpgradeType type,int level) {
+        if(type==PermanentUpgradeType.HP)Set(hpLevelText,$"레벨 {level}");
+        else if(type==PermanentUpgradeType.Defense)Set(defLevelText,$"레벨 {level}");
+        if(type==selectedStat)RefreshSelectedStat();
+    }
+    private void CurrencyChanged() {
+        if(!bound)return;
+        RefreshCurrency();RefreshPurchaseState();
+        if(selectedTab!=0)RefreshSelectedStat();
+        RefreshHiddenTabs();
+    }
+    private void RefreshHiddenTabs() {
+        if(equipmentPanels!=null)foreach(var content in equipmentPanels)if(content!=null)content.RefreshHidden();
+        if(skillPanels!=null)foreach(var content in skillPanels)if(content!=null)content.RefreshHidden();
+    }
+    private void RefreshCurrency() {
+        Set(pinkText,currency.GetCurrency(CurrencyType.Dash).ToString());
+        Set(blueText,currency.GetCurrency(CurrencyType.Shockwave).ToString());
+        Set(yellowText,currency.GetCurrency(CurrencyType.Shield).ToString());
+    }
     public void Refresh() {
         if(!bound)return;
-        pinkText.SetText("{0}",currency.GetCurrency(CurrencyType.Dash));
-        blueText.SetText("{0}",currency.GetCurrency(CurrencyType.Shockwave));
-        yellowText.SetText("{0}",currency.GetCurrency(CurrencyType.Shield));
+        RefreshCurrency();RefreshSelectedStat();
+        Set(hpLevelText,$"레벨 {upgrades.GetLevel(PermanentUpgradeType.HP)}");
+        Set(defLevelText,$"레벨 {upgrades.GetLevel(PermanentUpgradeType.Defense)}");
+    }
+    private void RefreshSelectedStat() {
+        if(!bound)return;
         bool hp=selectedStat==PermanentUpgradeType.HP;
-        int level=upgrades.GetLevel(selectedStat);int value=upgrades.GetPermanentValue(selectedStat);
-        titleText.text=hp?"체력 강화":"방어력 강화";
-        currentLevelText.SetText("Lv.{0}",level);nextLevelText.text=level==int.MaxValue?"MAX":$"Lv.{(long)level+1}";
-        currentStatLabel.text=hp?"현재 체력":"현재 방어력";nextStatLabel.text="강화 후";
-        currentValueText.SetText("{0}",value);nextValueText.SetText("{0}",upgrades.GetNextPermanentValue(selectedStat));
-        costIcon.sprite=hp?blueCurrency:yellowCurrency;selectedStatIcon.sprite=hp?hpIcon:defIcon;
-        int cost=upgrades.GetUpgradeCost(selectedStat);costText.text=level==int.MaxValue?"MAX":$"x{cost}";
-        hpLevelText.SetText("Lv.{0}",upgrades.GetLevel(PermanentUpgradeType.HP));
-        defLevelText.SetText("Lv.{0}",upgrades.GetLevel(PermanentUpgradeType.Defense));
-        bool allowed=IsOpen && selectedTab==0 && upgrades.CanUpgrade(selectedStat,upgrades.GetCurrencyType(selectedStat));
-        buyButton.interactable=allowed;
-        buyText.text=level==int.MaxValue?"MAX":currency.GetCurrency(upgrades.GetCurrencyType(selectedStat))<cost?"재화 부족":"강화";
+        int level=upgrades.GetLevel(selectedStat), value=upgrades.GetPermanentValue(selectedStat);
+        Set(titleText,hp ? "체력 강화" : "방어력 강화");
+        Set(currentLevelText,$"레벨 {level}");
+        Set(nextLevelText,level==int.MaxValue ? "최대" : $"레벨 {(long)level+1}");
+        Set(currentStatLabel,hp ? "현재 체력" : "현재 방어력");Set(nextStatLabel,"강화 후");
+        Set(currentValueText,value.ToString());Set(nextValueText,upgrades.GetNextPermanentValue(selectedStat).ToString());
+        costIcon.sprite=hp ? blueCurrency : yellowCurrency;selectedStatIcon.sprite=hp ? hpIcon : defIcon;
+        Set(costText,level==int.MaxValue ? "최대" : $"x{upgrades.GetUpgradeCost(selectedStat)}");
+        RefreshPurchaseState();
+    }
+    private void RefreshPurchaseState() {
+        if(!bound)return;
+        int level=upgrades.GetLevel(selectedStat),cost=upgrades.GetUpgradeCost(selectedStat);
+        buyButton.interactable=IsOpen && selectedTab==0 && upgrades.CanUpgrade(selectedStat,upgrades.GetCurrencyType(selectedStat));
+        Set(buyText,level==int.MaxValue ? "최대" : currency.GetCurrency(upgrades.GetCurrencyType(selectedStat))<cost ? "재화 부족" : "강화");
+    }
+    private static void Set(TMP_Text text,string value) {
+        if(text!=null && text.text!=value)text.text=value;
     }
     public void Buy() {
         if(!IsOpen || selectedTab!=0 || Time.frameCount<=selectionFrame || upgrades==null || !buyButton.IsInteractable())return;
-        upgrades.TryUpgrade(selectedStat,upgrades.GetCurrencyType(selectedStat));Refresh();
+        if(!upgrades.TryUpgrade(selectedStat,upgrades.GetCurrencyType(selectedStat)))RefreshPurchaseState();
     }
     private void OnDisable(){Unbind();slide?.Kill();slide=null;if(initialized)FinishClose(showing || transitioning);}
     private void OnDestroy(){Unbind();slide?.Kill();}

@@ -20,9 +20,12 @@ public sealed class ShopSkillPanel : MonoBehaviour
     private void OnEnable() { Bind(); Refresh(); }
     private void Start() { Bind(); Refresh(); }
     private void OnDisable() {
+        Unbind();
+    }
+    private void Unbind() {
         if (!bound) return;
         if (upgrades != null) upgrades.OnUpgradeLevelChanged -= Changed;
-        if (currency != null) currency.OnCurrencyChanged -= Refresh;
+        if (currency != null) currency.OnCurrencyChanged -= RefreshPurchaseStates;
         bound = false;
     }
     private void Bind() {
@@ -34,26 +37,46 @@ public sealed class ShopSkillPanel : MonoBehaviour
         upgrades = PermanentUpgradeManager.Instance; currency = CurrencyManager.Instance;
         if (upgrades == null || currency == null) return;
         upgrades.OnUpgradeLevelChanged += Changed;
-        currency.OnCurrencyChanged += Refresh;
+        currency.OnCurrencyChanged += RefreshPurchaseStates;
         bound = true;
     }
-    private void Changed(PermanentUpgradeType type, int level) { Refresh(); }
+    private void Changed(PermanentUpgradeType type, int level) {
+        if(!bound)return;
+        foreach(var row in rows)if(row.Type==type){RefreshRow(row);break;}
+    }
+    private void RefreshPurchaseStates() {
+        if(!bound)return;
+        foreach(var row in rows)RefreshPurchaseState(row);
+    }
     private void Buy(Row row) {
         if (!bound || shop == null || !shop.IsSkillTabOpen) return;
-        upgrades.TryUpgrade(row.Type, upgrades.GetCurrencyType(row.Type));
-        Refresh();
+        if(!upgrades.TryUpgrade(row.Type, upgrades.GetCurrencyType(row.Type)))RefreshPurchaseState(row);
     }
     public void Refresh() {
         if (!bound) return;
-        foreach (var row in rows) {
-            int level = upgrades.GetLevel(row.Type), cost = upgrades.GetUpgradeCost(row.Type);
-            bool max = level == int.MaxValue;
-            row.Level.text = max ? $"Lv.{level}  MAX" : $"Lv.{level} → <color=#FFF270>Lv.{(long)level + 1}</color>";
-            row.Effect.text = Preview(skills, row.Type);
-            row.Cost.text = max ? "MAX" : $"x{cost}";
-            row.Buy.interactable = shop != null && shop.IsSkillTabOpen && upgrades.CanUpgrade(row.Type, upgrades.GetCurrencyType(row.Type));
-            row.BuyText.text = max ? "MAX" : currency.GetCurrency(upgrades.GetCurrencyType(row.Type)) < cost ? "재화 부족" : "강화";
-        }
+        foreach(var row in rows)RefreshRow(row);
+    }
+    public void RefreshHidden() {
+        if(isActiveAndEnabled)return;
+        Bind();
+        try { Refresh(); }
+        finally { Unbind(); }
+    }
+    private void RefreshRow(Row row) {
+        int level=upgrades.GetLevel(row.Type),cost=upgrades.GetUpgradeCost(row.Type);
+        bool max=level==int.MaxValue;
+        Set(row.Level,max ? $"레벨 {level}  최대" : $"레벨 {level} → <color=#FFF270>레벨 {(long)level+1}</color>");
+        Set(row.Effect,Preview(skills,row.Type));
+        Set(row.Cost,max ? "최대" : $"x{cost}");
+        RefreshPurchaseState(row);
+    }
+    private void RefreshPurchaseState(Row row) {
+        bool max=upgrades.GetLevel(row.Type)==int.MaxValue;
+        row.Buy.interactable=shop!=null && shop.IsSkillTabOpen && upgrades.CanUpgrade(row.Type,upgrades.GetCurrencyType(row.Type));
+        Set(row.BuyText,max ? "최대" : currency.GetCurrency(upgrades.GetCurrencyType(row.Type))<upgrades.GetUpgradeCost(row.Type) ? "재화 부족" : "강화");
+    }
+    private static void Set(TMP_Text text,string value) {
+        if(text!=null && text.text!=value)text.text=value;
     }
     public static string Preview(PlayerSkillController source, PermanentUpgradeType type) {
         if (source == null) return "";
