@@ -30,7 +30,7 @@ public sealed class SharedUIFeedback : MonoBehaviour
                 texts.Clear();root.GetComponentsInChildren(true,texts);
                 foreach(var text in texts){
                     if(displayed.TryGetValue(text,out string previous) && previous==text.text)continue;
-                    var translated=text.name=="BestLabel" ? "Best" : KoreanUI.Display(text.text);
+                    var translated=text.name=="BestLabel" ? "Best" : text.name=="RunLevel" ? text.text : KoreanUI.Display(text.text);
                     if(translated!=text.text){text.text=translated;if(koreanFont)text.font=koreanFont;}
                     displayed[text]=text.text;
                 }

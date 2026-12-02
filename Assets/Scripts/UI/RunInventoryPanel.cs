@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using DG.Tweening;
 using TMPro;
 using UnityEngine;
@@ -37,6 +37,11 @@ public sealed class RunInventoryPanel : MonoBehaviour
     private WeaponManager weapons;
     private GameFlowController flow;
     private IInventoryEquipmentProvider tools;
+    private RectTransform equipmentPage,cardPage,cardContent;
+    private TMP_Text cardSummary,cardDetails;
+    private Button equipmentTab,cardTab;
+    private PlayerStatus cardStats;
+    private bool cardsSelected;
     private sealed class Slot {
         public Button Button;public Image Icon,Equipped;public TMP_Text Name,State;
         public WeaponData Weapon;public string Id;public bool Tool;
@@ -52,6 +57,13 @@ public sealed class RunInventoryPanel : MonoBehaviour
         canvasRect=(RectTransform)canvas.rootCanvas.transform;
         weapons=WeaponManager.Instance;flow=GameFlowController.Instance;
         tools=pickaxeProvider!=null ? pickaxeProvider as IInventoryEquipmentProvider : weapons;
+        cardStats=player!=null ? player.GetComponent<PlayerStatus>() : null;
+        if(cardStats==null) {
+            foreach(var candidate in FindObjectsOfType<PlayerGridController>(true)) {
+                cardStats=candidate.GetComponent<PlayerStatus>();
+                if(cardStats!=null)break;
+            }
+        }
         if(pickaxeProvider!=null && tools==null)Debug.LogError("[RunInventory] Pickaxe provider must implement IInventoryEquipmentProvider.",this);
         Build();built=true;Bind();overlay.gameObject.SetActive(false);return true;
     }
@@ -73,12 +85,14 @@ public sealed class RunInventoryPanel : MonoBehaviour
     }
     private void ResetDrawer() {
         slide?.Kill();opened=false;Layout();handleText.text=">";
+        SetPage(false);RefreshCardSummary();
     }
     private void Bind() {
         if(bound)return;
         if(weapons!=null){weapons.OnWeaponChanged+=WeaponChanged;weapons.OnWeaponUnlocked+=WeaponChanged;}
         if(tools!=null)tools.Changed+=Refresh;
         if(flow!=null)flow.OnStateChanged+=HandleState;
+        if(cardStats!=null)cardStats.OnStatsChanged+=RefreshCardSummary;
         bound=true;
     }
     private void Unbind() {
@@ -86,6 +100,7 @@ public sealed class RunInventoryPanel : MonoBehaviour
         if(weapons!=null){weapons.OnWeaponChanged-=WeaponChanged;weapons.OnWeaponUnlocked-=WeaponChanged;}
         if(tools!=null)tools.Changed-=Refresh;
         if(flow!=null)flow.OnStateChanged-=HandleState;
+        if(cardStats!=null)cardStats.OnStatsChanged-=RefreshCardSummary;
         bound=false;
     }
     private void Update() {
@@ -150,7 +165,7 @@ public sealed class RunInventoryPanel : MonoBehaviour
         float safeScale=canvasRect.rect.width/Mathf.Max(1,Screen.width);
         float bottom=Screen.safeArea.y*safeScale;
         float available=Mathf.Max(1f,canvasRect.rect.height-top-bottom-12f);
-        float scale=Mathf.Clamp(Mathf.Min(1f,canvasRect.rect.width*.48f/(Width+HandleWidth),available/Height),.05f,1f);
+        float scale=Mathf.Clamp(Mathf.Min(1f,canvasRect.rect.width*.56f/(Width+HandleWidth),available/Height),.05f,1f);
         panel.localScale=new Vector3(scale,scale,1f);
         openedX=Screen.safeArea.x*safeScale+12f;
         closedX=Screen.safeArea.x*safeScale-Width*scale;
@@ -161,9 +176,11 @@ public sealed class RunInventoryPanel : MonoBehaviour
         panel=Rect("InventoryDrawer",overlay,Vector2.up,Vector2.up);
         panel.pivot=Vector2.up;panel.sizeDelta=new Vector2(Width,Height);
         var background=panel.gameObject.AddComponent<Image>();background.sprite=panelSprite;background.raycastTarget=true;
-        Text("Title",panel,"장비",new Vector2(24,-18),new Vector2(384,36),26).alignment=TextAlignmentOptions.Center;
-        Text("WeaponsHeading",panel,"[1] 무기",new Vector2(24,-66),new Vector2(384,30),24);
-        Text("PickaxesHeading",panel,"[2] 곡괭이",new Vector2(24,-240),new Vector2(384,30),24);
+        equipmentPage=Rect("EquipmentPage",panel,Vector2.zero,Vector2.one);
+        equipmentTab=CreateTab("EquipmentTab","장비",24,false);
+        cardTab=CreateTab("CardsTab","카드 강화",222,true);
+        Text("WeaponsHeading",equipmentPage,"[1] 무기",new Vector2(24,-66),new Vector2(384,30),26);
+        Text("PickaxesHeading",equipmentPage,"[2] 곡괭이",new Vector2(24,-240),new Vector2(384,30),26);
         RectTransform weaponContent=Section("Weapons",new Vector2(48,-102),weapons!=null?weapons.AllWeapons.Count:0);
         if(weapons!=null)for(int i=0;i<weapons.AllWeapons.Count;i++) {
             WeaponData data=weapons.AllWeapons[i];if(data==null)continue;
@@ -172,8 +189,9 @@ public sealed class RunInventoryPanel : MonoBehaviour
         int toolCount=tools!=null?tools.Items.Count:3;
         RectTransform toolContent=Section("Pickaxes",new Vector2(48,-280),toolCount);
         for(int i=0;i<toolCount;i++)toolSlots.Add(CreateSlot(toolContent,i,true));
-        statusText=Text("EquipmentStatus",panel,"",new Vector2(24,-416),new Vector2(384,28),17);
+        statusText=Text("EquipmentStatus",equipmentPage,"",new Vector2(24,-416),new Vector2(384,28),19);
         statusText.alignment=TextAlignmentOptions.Center;
+        BuildCardPage();SetPage(false);RefreshCardSummary();
         RectTransform handle=Rect("InventoryHandle",panel,Vector2.up,Vector2.up);
         handle.pivot=Vector2.up;handle.anchoredPosition=new Vector2(Width,-168);handle.sizeDelta=new Vector2(HandleWidth,120);
         handleGroup=handle.gameObject.AddComponent<CanvasGroup>();
@@ -184,7 +202,7 @@ public sealed class RunInventoryPanel : MonoBehaviour
         Canvas.ForceUpdateCanvases();Layout();
     }
     private RectTransform Section(string name,Vector2 position,int count) {
-        RectTransform viewport=Rect(name+"Viewport",panel,Vector2.up,Vector2.up);
+        RectTransform viewport=Rect(name+"Viewport",equipmentPage,Vector2.up,Vector2.up);
         viewport.pivot=Vector2.up;viewport.anchoredPosition=position;viewport.sizeDelta=new Vector2(336,130);
         viewport.gameObject.AddComponent<RectMask2D>();
         var hit=viewport.gameObject.AddComponent<Image>();hit.color=Color.clear;
@@ -203,8 +221,8 @@ public sealed class RunInventoryPanel : MonoBehaviour
         slot.Icon=icon.gameObject.AddComponent<Image>();slot.Icon.preserveAspect=true;slot.Icon.raycastTarget=false;
         slot.Equipped=Rect("EquippedOutline",rect,Vector2.zero,Vector2.one).gameObject.AddComponent<Image>();
         slot.Equipped.sprite=equippedSprite;slot.Equipped.preserveAspect=true;slot.Equipped.raycastTarget=false;
-        slot.Name=Text("EquipmentName",rect,"",new Vector2(-10,-100),new Vector2(116,24),16);slot.Name.alignment=TextAlignmentOptions.Center;
-        slot.State=Text("SlotState",rect,"",new Vector2(0,-66),new Vector2(96,28),14);slot.State.alignment=TextAlignmentOptions.Center;
+        slot.Name=Text("EquipmentName",rect,"",new Vector2(-10,-100),new Vector2(116,24),18);slot.Name.alignment=TextAlignmentOptions.Center;
+        slot.State=Text("SlotState",rect,"",new Vector2(0,-66),new Vector2(96,28),16);slot.State.alignment=TextAlignmentOptions.Center;
         slot.Button.onClick.AddListener(()=>Select(slot));return slot;
     }
     private void Select(Slot slot) {
@@ -215,8 +233,74 @@ public sealed class RunInventoryPanel : MonoBehaviour
         Refresh();if(!success)statusText.text="장착할 수 없는 장비입니다";
     }
     private void WeaponChanged(WeaponData data) {Refresh();}
+    private Button CreateTab(string name,string label,float x,bool cards) {
+        var rect=Rect(name,panel,Vector2.up,Vector2.up);
+        rect.pivot=Vector2.up;rect.anchoredPosition=new Vector2(x,-16);rect.sizeDelta=new Vector2(186,38);
+        var image=rect.gameObject.AddComponent<Image>();image.sprite=slotSprite;
+        var button=rect.gameObject.AddComponent<Button>();button.targetGraphic=image;
+        button.onClick.AddListener(()=>{
+            if(!Playing || Time.timeScale<=0f || (RunProgression.Instance!=null && RunProgression.Instance.PendingLevelUps>0))return;
+            SetPage(cards);if(cards)RefreshCardSummary();
+        });
+        Text("Label",rect,label,Vector2.zero,rect.sizeDelta,25).alignment=TextAlignmentOptions.Center;
+        return button;
+    }
+    private void SetPage(bool cards) {
+        cardsSelected=cards;
+        if(equipmentPage!=null)equipmentPage.gameObject.SetActive(!cards);
+        if(cardPage!=null)cardPage.gameObject.SetActive(cards);
+        if(equipmentTab!=null)equipmentTab.image.color=cards?new Color(.45f,.35f,.6f):Color.white;
+        if(cardTab!=null)cardTab.image.color=cards?Color.white:new Color(.45f,.35f,.6f);
+    }
+    private void BuildCardPage() {
+        cardPage=Rect("CardBonusesPage",panel,Vector2.zero,Vector2.one);
+        Text("BonusesHeading",cardPage,"누적 강화 효과",new Vector2(30,-70),new Vector2(372,32),26);
+        cardSummary=CardSection("AccumulatedBonuses",new Vector2(30,-110),new Vector2(372,110),28);
+        cardDetails=CardSection("CardPenaltyDetails",new Vector2(30,-250),new Vector2(372,154),23);
+    }
+    // Each independently clipped section stays between the sprite's baked dividers.
+    private TMP_Text CardSection(string name,Vector2 position,Vector2 size,float fontSize) {
+        var viewport=Rect(name+"Viewport",cardPage,Vector2.up,Vector2.up);
+        viewport.pivot=Vector2.up;viewport.anchoredPosition=position;viewport.sizeDelta=size;
+        viewport.gameObject.AddComponent<RectMask2D>();
+        var hit=viewport.gameObject.AddComponent<Image>();hit.color=Color.clear;
+        var content=Rect(name+"Content",viewport,Vector2.up,new Vector2(1,1));
+        content.pivot=Vector2.up;content.sizeDelta=new Vector2(0,size.y);
+        var text=Text(name,content,"",Vector2.zero,size,fontSize);
+        text.enableWordWrapping=true;text.overflowMode=TextOverflowModes.Overflow;
+        text.color=new Color(.98f,.94f,1f);text.lineSpacing=6;
+        var scroll=viewport.gameObject.AddComponent<ScrollRect>();scroll.content=content;scroll.viewport=viewport;
+        scroll.horizontal=false;scroll.vertical=true;scroll.inertia=false;scroll.movementType=ScrollRect.MovementType.Clamped;
+        return text;
+    }
+    private void RefreshCardSummary() {
+        if(cardSummary==null)return;
+        var result=new System.Text.StringBuilder();
+        var details=new System.Text.StringBuilder();
+        if(cardStats!=null) {
+            AddBonus(result,details,"공격력",cardStats.RunAttackBonus,cardStats.RunAttackPenalty);
+            AddBonus(result,details,"방어력",cardStats.RunDefenseBonus,cardStats.RunDefensePenalty);
+            AddBonus(result,details,"최대 체력",cardStats.RunMaxHPBonus,cardStats.RunMaxHPPenalty);
+        }
+        SetCardSection(cardSummary,result.Length>0?result.ToString():"획득한 강화 효과가 없습니다.",110);
+        SetCardSection(cardDetails,details.Length>0?"<color=#E5B3BD>감소 효과 내역</color>\n"+details:"",154);
+    }
+    private static void SetCardSection(TMP_Text text,string value,float minimumHeight) {
+        if(text.text==value)return;
+        text.text=value;
+        float height=Mathf.Max(minimumHeight,text.GetPreferredValues(value,372,0).y+8);
+        text.rectTransform.sizeDelta=new Vector2(372,height);
+        ((RectTransform)text.transform.parent).sizeDelta=new Vector2(0,height);
+    }
+    private static void AddBonus(System.Text.StringBuilder result,System.Text.StringBuilder details,string name,int bonus,int penalty) {
+        if(bonus==0 && penalty==0)return;
+        long net=(long)bonus-penalty;
+        result.Append(name).Append("　").Append(net>=0?"+":"").Append(net).Append('\n');
+        if(penalty>0)details.Append(name).Append("  +").Append(bonus).Append(" / -").Append(penalty).Append('\n');
+    }
     private void Refresh() {
         if(!built)return;
+        RefreshCardSummary();
         bool pickaxeInHand=false;
         if(tools!=null)foreach(var item in tools.Items)if(item.InHand)pickaxeInHand=true;
         foreach(var slot in weaponSlots) {
