@@ -46,6 +46,10 @@ public sealed class RunInventoryPanel : MonoBehaviour
         public Button Button;public Image Icon,Equipped;public TMP_Text Name,State;
         public WeaponData Weapon;public string Id;public bool Tool;
     }
+    public bool IsDrawerOpen => opened && panel != null && panel.gameObject.activeInHierarchy;
+    public bool IsCardBonusesPageOpen => IsDrawerOpen && cardsSelected;
+    public RectTransform DrawerRect => panel;
+    public RectTransform HandleRect => handleGroup != null ? handleGroup.transform as RectTransform : null;
     private bool Playing => flow!=null && flow.CurrentState==GameState.Playing;
     private void Start() {EnsureInitialized();}
     private bool EnsureInitialized() {

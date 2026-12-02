@@ -188,6 +188,7 @@ public partial class GameFlowController : MonoBehaviour
         if(gameOverUI!=null && gameOverUI.IsReadyForRetry && CurrentState==GameState.GameOver)RetryRun();
     }
     private void RetryRun() {
+        TutorialManager.NotifyReturnedToMenu();
         if (isRetrying)
             return;
 

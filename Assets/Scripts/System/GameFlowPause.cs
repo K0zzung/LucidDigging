@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 
 public partial class GameFlowController
 {
@@ -6,7 +6,7 @@ public partial class GameFlowController
     private float timeScaleBeforeManualPause = 1f;
     private int manualResumeFrame = -1;
     public bool IsPaused => ownsManualPause && CurrentState == GameState.Paused;
-    public bool GameplayInputBlockedThisFrame => CurrentState != GameState.Playing || manualResumeFrame == Time.frameCount;
+    public bool GameplayInputBlockedThisFrame => CurrentState != GameState.Playing || manualResumeFrame == Time.frameCount || TutorialManager.BlocksGameplay;
 
     public bool TryPauseGameplay() {
         if (CurrentState != GameState.Playing || ownsManualPause || isRetrying || endingExploration ||

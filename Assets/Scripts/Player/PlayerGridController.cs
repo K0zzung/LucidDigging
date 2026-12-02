@@ -52,6 +52,7 @@ public class PlayerGridController : MonoBehaviour
 
     private Vector3Int currentCell;
     public Vector3Int CurrentCell => currentCell;
+    public int NormalAttackSequence { get; private set; }
 
 
     private bool bossPresentationLocked;
@@ -270,6 +271,7 @@ public class PlayerGridController : MonoBehaviour
     }
 
     private void AttackTerrain(Vector2Int direction,Vector3Int targetCell) {
+        unchecked { NormalAttackSequence++; }
         isBusy =true;
         var completion = new AttackCompletion();
         weaponView.PlayAttack(
@@ -374,6 +376,7 @@ public class PlayerGridController : MonoBehaviour
         FloatingDamageManager.Instance.ShowDealtDamage(position,damage);
     }
     private void AttackEnemy(Vector2Int direction,Vector3Int targetCell,EnemyBase enemy) {
+        unchecked { NormalAttackSequence++; }
         isBusy = true;
         var completion = new AttackCompletion();
 

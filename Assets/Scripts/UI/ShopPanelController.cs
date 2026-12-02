@@ -1,4 +1,4 @@
-using DG.Tweening;
+﻿using DG.Tweening;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -39,6 +39,9 @@ public sealed class ShopPanelController : MonoBehaviour {
     private ShopEquipmentPanel[] equipmentPanels;
     private ShopSkillPanel[] skillPanels;
     public bool IsOpen => showing && !transitioning && panel!=null && panel.gameObject.activeInHierarchy && isActiveAndEnabled;
+    public RectTransform TutorialCurrencyFirst => pinkText != null ? pinkText.rectTransform : null;
+    public RectTransform TutorialCurrencyLast => yellowText != null ? yellowText.rectTransform : null;
+    public RectTransform TutorialUpgradeButton => buyButton != null ? buyButton.transform as RectTransform : null;
     public bool IsShowing => showing || transitioning;
     public bool IsEquipmentTabOpen => IsOpen && selectedTab==1;
     public bool IsSkillTabOpen => IsOpen && selectedTab==2;

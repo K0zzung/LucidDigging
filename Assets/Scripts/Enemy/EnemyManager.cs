@@ -53,6 +53,16 @@ public class EnemyManager : MonoBehaviour
     }
 
 
+    public EnemyBase FindVisibleMonster(Camera camera) {
+        if(camera==null)return null;
+        foreach(var enemy in enemies.Values) {
+            if(enemy==null || !enemy.isActiveAndEnabled || enemy.IsDead || enemy is BossEnemy || enemy is BossExplosionEnemy || enemy.CombatCategory==EnemyCombatCategory.Turret)continue;
+            var renderer=enemy.GetComponentInChildren<SpriteRenderer>();
+            var point=camera.WorldToViewportPoint(renderer!=null?renderer.bounds.center:enemy.transform.position);
+            if(point.z>0 && point.x>=0 && point.x<=1 && point.y>=0 && point.y<=1)return enemy;
+        }
+        return null;
+    }
     public bool HasEnemy(Vector3Int cell) {
         return TryGetEnemy(cell, out _);
     }

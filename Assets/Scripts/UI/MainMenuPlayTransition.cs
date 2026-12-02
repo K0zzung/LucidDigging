@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Cinemachine;
 using DG.Tweening;
 using UnityEngine;
@@ -11,6 +11,7 @@ public sealed class MainMenuPlayTransition : MonoBehaviour
     [Header("Existing menu references")]
     [SerializeField] private GameObject menuRoot;
     [SerializeField] private Button playButton, shopButton;
+    public RectTransform TutorialShopButton => shopButton != null ? shopButton.transform as RectTransform : null;
     [Tooltip("UI RawImage in the menu. Never assign the gameplay Player or Preview_Player in the world.")]
     [SerializeField] private RectTransform playerPreview;
     [SerializeField] private RectTransform optionalFloor;

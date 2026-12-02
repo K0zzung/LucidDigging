@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
@@ -34,6 +34,8 @@ public class RunCardSelectionUI : MonoBehaviour
     [SerializeField] private Sprite nightmareAttackAndDefenseIcon;
 
     public event Action<RunCardData> OnCardSelected;
+    public RectTransform TutorialRect => buttons[0]!=null ? buttons[0].transform as RectTransform : safeArea;
+    public RectTransform TutorialLastRect => buttons[2]!=null ? buttons[2].transform as RectTransform : null;
     public bool IsOpen => root != null && root.activeSelf;
     public bool IsReady => configured && !configurationFailed && isActiveAndEnabled &&
         parentCanvas != null && parentCanvas.isActiveAndEnabled && EventSystem.current != null &&
@@ -174,6 +176,7 @@ public class RunCardSelectionUI : MonoBehaviour
     }
 
     private void SelectCard(int index, int version) {
+        if(TutorialManager.BlocksCardSelection)return;
         if (!acceptingSelection || !IsOpen || version != offerVersion ||
             Time.frameCount <= offerFrame || gameFlow.CurrentState != GameState.LevelUpSelection ||
             !gameFlow.CanConfirmRunCard || progression.PendingLevelUps <= 0 ||

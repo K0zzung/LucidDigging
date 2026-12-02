@@ -38,6 +38,7 @@ public class HUDController : MonoBehaviour
 
     public RectTransform HealthBarRect => hpSlider != null ? hpSlider.GetComponent<RectTransform>() : null;
 
+    public bool IsGameplayHUDReady => hpSlider != null && hpSlider.activeInHierarchy && (skillBarTween == null || !skillBarTween.IsActive() || !skillBarTween.IsPlaying());
     private Tween skillBarTween;
 
 
