@@ -6,9 +6,11 @@ using UnityEngine;
 public sealed class TutorialManager : MonoBehaviour {
     public const string CompletionKey="LucidDigging_TutorialCompleted_v1";
     private const string ProgressKey="LucidDigging_TutorialProgress_v2";
+    private const string PartsKey="LucidDigging_TutorialParts_v3";
+    private const string ReturnedKey="LucidDigging_TutorialReturned_v3";
     public static TutorialManager Instance {get;private set;}
     public static bool BlocksGameplay => Instance!=null && Instance.ownsPause;
-    public static bool BlocksCardSelection => Instance!=null && Instance.isActiveAndEnabled && Instance.running && Instance.CardStage && !Instance.choosingCard;
+    public static bool BlocksCardSelection => Instance!=null && Instance.isActiveAndEnabled && Instance.running && Instance.CardStage && !Instance.choosingCard && !Instance.Done(TutorialStage.CardGrowth);
     [SerializeField] private TutorialStep[] steps;
     [SerializeField] private SpotlightOverlay overlay;
     [SerializeField] private TutorialPanel panel;
@@ -28,9 +30,9 @@ public sealed class TutorialManager : MonoBehaviour {
     private GameFlowController flow;
     private EnemyManager enemies;
     private EnemyBase visibleMonster;
-    private bool running,finished,ownsPause,replayRequested,choosingCard,monsterTaught,silentShopWait;
+    private bool running,ownsPause,choosingCard,hasRunCard;
     private float previousScale,nextMonsterScan;
-    private int index,attackBaseline,returnIndex=-1,enteredFrame,checkpoint;
+    private int index,attackBaseline,enteredFrame,completedParts;
     private Vector3Int startCell;
     private TutorialStage Stage => steps[index].stage;
     private bool CardStage => steps!=null && index<steps.Length && Stage==TutorialStage.CardGrowth;
@@ -38,6 +40,9 @@ public sealed class TutorialManager : MonoBehaviour {
     private void Awake() {
         Instance=this;overlay.Show(false);
         var sequence=new List<TutorialStep>(steps ?? new TutorialStep[0]);
+        foreach(var step in sequence)
+            if(step.stage==TutorialStage.Shield && step.description!=null)
+                step.description=step.description.Replace("남은 시간은 HP 바 아래에 표시됩니다.","남은 시간은 체력 바 위에 표시됩니다.");
         Add(sequence,monsterStep);Add(sequence,bonusesStep);Add(sequence,shopStep);Add(sequence,materialsStep);Add(sequence,upgradeStep);
         steps=sequence.ToArray();
     }
@@ -47,64 +52,95 @@ public sealed class TutorialManager : MonoBehaviour {
         flow=GameFlowController.Instance;enemies=FindObjectOfType<EnemyManager>();
         if(shop==null)shop=FindObjectOfType<ShopPanelController>(true);
         if(shopButton==null) {var menu=FindObjectOfType<MainMenuPlayTransition>(true);if(menu!=null)shopButton=menu.TutorialShopButton;}
-        checkpoint=PlayerPrefs.GetInt(ProgressKey,0);
+        LoadProgress();
         panel.Bind(Next,Skip);
         if(cards!=null)cards.OnCardSelected+=CardSelected;
     }
-    // Both results-return and menu-return already converge on the existing scene retry.
+    // Persist menu eligibility independently from gameplay/card progress.
     public static void NotifyReturnedToMenu() {
-        int saved=PlayerPrefs.GetInt(ProgressKey,0);
-        if(saved==2 || saved==1) {PlayerPrefs.SetInt(ProgressKey,saved==2?3:0);PlayerPrefs.Save();}
+        PlayerPrefs.SetInt(ReturnedKey,1);PlayerPrefs.Save();
     }
-    private void SaveCheckpoint(int value) {checkpoint=value;PlayerPrefs.SetInt(ProgressKey,value);PlayerPrefs.Save();}
+    private bool Done(TutorialStage stage) => (completedParts & (1 << (int)stage))!=0;
+    private void LoadProgress() {
+        if(!PlayerPrefs.HasKey(PartsKey)) {
+            int old=PlayerPrefs.GetInt(ProgressKey,0);
+            foreach(var step in steps) {
+                bool shopPart=step.stage==TutorialStage.ShopOpen || step.stage==TutorialStage.ShopMaterials || step.stage==TutorialStage.ShopUpgrade;
+                if(PlayerPrefs.GetInt(CompletionKey,0)!=0 || (!shopPart && (old>=2 || (old==1 && step.stage!=TutorialStage.CardBonuses))))
+                    completedParts|=1 << (int)step.stage;
+            }
+            PlayerPrefs.SetInt(PartsKey,completedParts);
+            if(old==3)PlayerPrefs.SetInt(ReturnedKey,1);
+            PlayerPrefs.Save();
+        } else completedParts=PlayerPrefs.GetInt(PartsKey,0);
+    }
+    private void MarkDone(TutorialStage stage) {
+        completedParts|=1 << (int)stage;
+        PlayerPrefs.SetInt(PartsKey,completedParts);
+        bool all=true;foreach(var step in steps)if(!Done(step.stage)){all=false;break;}
+        PlayerPrefs.SetInt(CompletionKey,all?1:0);PlayerPrefs.Save();
+    }
+    private bool CanStartGameplay() {
+        if(flow.CurrentState!=GameState.Playing || hud==null || !hud.IsGameplayHUDReady || player.IsActionInProgress)return false;
+        var brain=gameCamera!=null?gameCamera.GetComponent<CinemachineBrain>():null;
+        return brain==null || !brain.IsBlending;
+    }
+    private void Begin(TutorialStage stage) {index=Index(stage);if(index<0)return;running=true;Enter();}
+    private void FinishPart() {MarkDone(Stage);Hide();running=false;}
     private void Update() {
         if(flow==null || player==null || steps==null || steps.Length==0)return;
-        if(flow.CurrentState==GameState.GameOver) {Hide();running=false;return;}
-        if(!running) {
-            if(finished || (!replayRequested && PlayerPrefs.GetInt(CompletionKey,0)!=0))return;
-            if(checkpoint==2)return;
-            if(checkpoint==3) {
-                if(shopButton==null || !shopButton.gameObject.activeInHierarchy)return;
-                if(flow.CurrentState!=GameState.Ready && flow.CurrentState!=GameState.Inventory)return;
-                running=true;index=Index(TutorialStage.ShopOpen);Enter();
-            } else {
-                if(flow.CurrentState!=GameState.Playing || hud==null || !hud.IsGameplayHUDReady || player.IsActionInProgress)return;
-                var brain=gameCamera!=null?gameCamera.GetComponent<CinemachineBrain>():null;
-                if(brain!=null && brain.IsBlending)return;
-                running=true;index=checkpoint==1?Index(TutorialStage.CardBonuses):0;Enter();
+        if(flow.CurrentState==GameState.GameOver) {Hide();running=false;hasRunCard=false;return;}
+        if(flow.CurrentState==GameState.Ready || flow.CurrentState==GameState.Inventory) {
+            if(running && !ShopStage){Hide();running=false;}
+            if(PlayerPrefs.GetInt(ReturnedKey,0)==0)return;
+            if(!running) {
+                if(shop!=null && shop.IsOpen) {
+                    if(!Done(TutorialStage.ShopOpen))MarkDone(TutorialStage.ShopOpen);
+                    if(!Done(TutorialStage.ShopMaterials))Begin(TutorialStage.ShopMaterials);
+                    else if(!Done(TutorialStage.ShopUpgrade))Begin(TutorialStage.ShopUpgrade);
+                } else if(!Done(TutorialStage.ShopOpen) && shopButton!=null && shopButton.gameObject.activeInHierarchy)Begin(TutorialStage.ShopOpen);
             }
-        }
-        if(ShopStage) {
-            if(flow.CurrentState!=GameState.Ready && flow.CurrentState!=GameState.Inventory) {Hide();return;}
+            if(!running)return;
             if(Stage==TutorialStage.ShopOpen) {
-                overlay.Show(!silentShopWait);panel.AllowNext(false);
-                if(shop!=null && shop.IsOpen) {index=Index(TutorialStage.ShopMaterials);Enter();}
-            } else if(shop==null || !shop.IsOpen) {index=Index(TutorialStage.ShopOpen);Enter();}
+                overlay.Show(true);panel.AllowNext(false);
+                if(shop!=null && shop.IsOpen)FinishPart();
+            } else if(shop==null || !shop.IsOpen) {Hide();running=false;}
             else overlay.Show(true);
             return;
         }
+        if(running && ShopStage){Hide();running=false;}
         if(flow.CurrentState==GameState.Paused) {Hide();return;}
         if(flow.CurrentState!=GameState.Playing && flow.CurrentState!=GameState.LevelUpSelection) {Hide();return;}
-        // Observe the registered enemies in the gameplay camera, never a name or editor camera.
-        if(flow.CurrentState==GameState.Playing && (cards==null || !cards.IsOpen) && !monsterTaught && Stage!=TutorialStage.MonsterExperience && !ownsPause && !player.IsActionInProgress && Time.unscaledTime>=nextMonsterScan) {
-            nextMonsterScan=Time.unscaledTime+.2f;
-            visibleMonster=enemies!=null?enemies.FindVisibleMonster(gameCamera):null;
-            if(visibleMonster!=null) {returnIndex=index;index=Index(TutorialStage.MonsterExperience);monsterTaught=true;Enter();}
-        }
-        if(cards!=null && cards.IsOpen && !CardStage) {index=Index(TutorialStage.CardGrowth);returnIndex=-1;Enter();}
-        if(CardStage) {
-            if(cards==null || !cards.IsOpen) {overlay.Show(false);return;}
-            if(!choosingCard) {overlay.Show(true);panel.Present(steps[index],true,"카드 선택하기");}
+        if(cards!=null && cards.IsOpen) {
+            if(!Done(TutorialStage.CardGrowth)) {
+                if(!running || !CardStage)Begin(TutorialStage.CardGrowth);
+                if(!choosingCard) {overlay.Show(true);panel.Present(steps[index],true,"카드 선택하기");}
+            } else overlay.Show(false);
             return;
         }
-        if(flow.CurrentState!=GameState.Playing)return;
-        if(Stage==TutorialStage.MonsterExperience && visibleMonster==null) {Next();return;}
+        if(running && CardStage) {Hide();running=false;}
+        if(!CanStartGameplay() && !ownsPause)return;
+        if(!Done(TutorialStage.MonsterExperience) && !ownsPause && !player.IsActionInProgress && Time.unscaledTime>=nextMonsterScan) {
+            nextMonsterScan=Time.unscaledTime+.2f;
+            visibleMonster=enemies!=null?enemies.FindVisibleMonster(gameCamera):null;
+            if(visibleMonster!=null)Begin(TutorialStage.MonsterExperience);
+        }
+        if(!running) {
+            foreach(var step in steps) {
+                if(step.stage==TutorialStage.CardGrowth || step.stage==TutorialStage.CardBonuses || step.stage==TutorialStage.MonsterExperience ||
+                    step.stage==TutorialStage.ShopOpen || step.stage==TutorialStage.ShopMaterials || step.stage==TutorialStage.ShopUpgrade || Done(step.stage))continue;
+                Begin(step.stage);break;
+            }
+            if(!running && hasRunCard && !Done(TutorialStage.CardBonuses))Begin(TutorialStage.CardBonuses);
+        }
+        if(!running){overlay.Show(false);return;}
+        if(Stage==TutorialStage.MonsterExperience && (visibleMonster==null || visibleMonster.IsDead)) {Hide();running=false;return;}
         overlay.Show(true);
         if(steps[index].pauseGameplay && !player.IsActionInProgress)Pause();
         if(Time.frameCount>enteredFrame && !player.IsActionInProgress &&
             ((Stage==TutorialStage.Movement && player.CurrentCell!=startCell) || (Stage==TutorialStage.Combat && player.NormalAttackSequence!=attackBaseline)))Next();
-        if(Stage==TutorialStage.Inventory)panel.AllowNext(inventory!=null && inventory.IsDrawerOpen);
-        if(Stage==TutorialStage.CardBonuses)panel.AllowNext(inventory!=null && inventory.IsCardBonusesPageOpen);
+        if(running && Stage==TutorialStage.Inventory)panel.AllowNext(inventory!=null && inventory.IsDrawerOpen);
+        if(running && Stage==TutorialStage.CardBonuses)panel.AllowNext(inventory!=null && inventory.IsCardBonusesPageOpen);
     }
     private void LateUpdate() {
         if(!running || !overlay.gameObject.activeSelf)return;
@@ -116,10 +152,15 @@ public sealed class TutorialManager : MonoBehaviour {
         if(Stage==TutorialStage.ShopOpen)target=shopButton;
         if(Stage==TutorialStage.ShopMaterials && shop!=null) {target=shop.TutorialCurrencyFirst;extra=shop.TutorialCurrencyLast;}
         if(Stage==TutorialStage.ShopUpgrade && shop!=null)target=shop.TutorialUpgradeButton;
-        overlay.Focus(target,world,gameCamera,step.pauseGameplay || CardStage || Stage==TutorialStage.ShopMaterials || Stage==TutorialStage.ShopUpgrade,Stage==TutorialStage.Combat,extra);
+        RectTransform skillPanelAnchor=null;
+        if(Stage==TutorialStage.Dash || Stage==TutorialStage.Shield || Stage==TutorialStage.Shockwave) {
+            int dashIndex=Index(TutorialStage.Dash);
+            if(dashIndex>=0)skillPanelAnchor=steps[dashIndex].target;
+        }
+        overlay.Focus(target,world,gameCamera,step.pauseGameplay || CardStage || Stage==TutorialStage.ShopMaterials || Stage==TutorialStage.ShopUpgrade,Stage==TutorialStage.Combat,extra,skillPanelAnchor);
     }
     private void Enter() {
-        ReleasePause();choosingCard=false;silentShopWait=false;enteredFrame=Time.frameCount;
+        ReleasePause();choosingCard=false;enteredFrame=Time.frameCount;
         startCell=player.CurrentCell;attackBaseline=player.NormalAttackSequence;UiNumberShortcuts.BlockThisFrame();
         var step=steps[index];
         if(step.pauseGameplay && flow.CurrentState==GameState.Playing && !player.IsActionInProgress)Pause();
@@ -130,53 +171,31 @@ public sealed class TutorialManager : MonoBehaviour {
     public void Next() {
         if(!running || Time.frameCount<=enteredFrame)return;
         if(Stage==TutorialStage.Inventory && (inventory==null || !inventory.IsDrawerOpen))return;
-        if(Stage==TutorialStage.CardBonuses) {
-            if(inventory==null || !inventory.IsCardBonusesPageOpen)return;
-            SaveCheckpoint(2);Hide();running=false;return;
-        }
+        if(Stage==TutorialStage.CardBonuses && (inventory==null || !inventory.IsCardBonusesPageOpen))return;
         if(Stage==TutorialStage.ShopOpen)return;
-        if(Stage==TutorialStage.ShopMaterials) {index=Index(TutorialStage.ShopUpgrade);Enter();return;}
-        if(Stage==TutorialStage.ShopUpgrade) {Stop(true);return;}
-        if(Stage==TutorialStage.MonsterExperience) {index=returnIndex>=0?returnIndex:Index(TutorialStage.CardGrowth);returnIndex=-1;Enter();return;}
         if(Stage==TutorialStage.Movement && player.CurrentCell==startCell)return;
         if(Stage==TutorialStage.Combat && player.NormalAttackSequence==attackBaseline)return;
         if(CardStage) {choosingCard=true;overlay.Show(false);UiNumberShortcuts.BlockThisFrame();return;}
-        if(++index>=steps.Length) {index=Index(TutorialStage.CardGrowth);}
-        // Newly appended stages are entered by their actual world/UI event.
-        if(Stage==TutorialStage.MonsterExperience)index=Index(TutorialStage.CardGrowth);
-        Enter();
+        FinishPart();
     }
     private void CardSelected(RunCardData card) {
-        if(!running || !CardStage)return;
-        SaveCheckpoint(1);index=Index(TutorialStage.CardBonuses);Enter();
+        hasRunCard=true;
+        if(running && CardStage)FinishPart();
     }
-    // Skip only this instruction. Actual card selection and shop purchases remain untouched.
+    // A skipped part is resolved independently; later parts remain pending.
     public void Skip() {
         if(!running)return;
-        UiNumberShortcuts.BlockThisFrame();
-        if(CardStage) {choosingCard=true;Hide();return;}
-        if(Stage==TutorialStage.CardBonuses) {SaveCheckpoint(2);Hide();running=false;return;}
-        if(Stage==TutorialStage.ShopOpen) {silentShopWait=true;Hide();return;}
-        if(Stage==TutorialStage.ShopMaterials) {index=Index(TutorialStage.ShopUpgrade);Enter();return;}
-        if(Stage==TutorialStage.ShopUpgrade) {Stop(true);return;}
-        if(Stage==TutorialStage.MonsterExperience) {
-            monsterTaught=true;
-            index=returnIndex>=0?returnIndex:Index(TutorialStage.CardGrowth);
-            returnIndex=-1;Enter();return;
-        }
-        index++;
-        if(index>=steps.Length || Stage==TutorialStage.MonsterExperience)index=Index(TutorialStage.CardGrowth);
-        Enter();
+        UiNumberShortcuts.BlockThisFrame();FinishPart();
     }
     [ContextMenu("다음 플레이에서 튜토리얼 다시 보기")]
-    public void Replay() {Stop(false);finished=false;replayRequested=true;monsterTaught=false;returnIndex=-1;PlayerPrefs.SetInt(CompletionKey,0);SaveCheckpoint(0);}
+    public void Replay() {
+        Hide();running=false;completedParts=0;hasRunCard=false;
+        PlayerPrefs.SetInt(PartsKey,0);PlayerPrefs.SetInt(ReturnedKey,0);
+        PlayerPrefs.SetInt(CompletionKey,0);PlayerPrefs.SetInt(ProgressKey,0);PlayerPrefs.Save();
+    }
     private void Pause() {if(ownsPause || Time.timeScale<=0f)return;previousScale=Time.timeScale;ownsPause=true;Time.timeScale=0;}
     private void ReleasePause() {if(!ownsPause)return;ownsPause=false;Time.timeScale=previousScale;UiNumberShortcuts.BlockThisFrame();}
     private void Hide() {ReleasePause();overlay.Show(false);}
-    private void Stop(bool completed) {
-        Hide();UiNumberShortcuts.BlockThisFrame();running=false;finished=true;
-        if(completed) {PlayerPrefs.SetInt(CompletionKey,1);PlayerPrefs.Save();}
-    }
     private void OnDisable() {ReleasePause();if(overlay!=null)overlay.Show(false);}
     private void OnDestroy() {ReleasePause();if(cards!=null)cards.OnCardSelected-=CardSelected;if(Instance==this)Instance=null;}
 #if UNITY_EDITOR

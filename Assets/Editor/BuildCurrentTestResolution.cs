@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -10,7 +10,10 @@ using UnityEngine;
 public static class BuildCurrentTestResolution
 {
     [MenuItem("Tools/Lucid Digging/Build Current Test Resolution")]
-    public static void Build(){
+    public static void Build(){ BuildInternal(false); }
+    [MenuItem("Tools/Lucid Digging/Build Resizable 9x16 Window")]
+    public static void BuildResizablePortrait(){ BuildInternal(true); }
+    private static void BuildInternal(bool portrait){
         if(EditorApplication.isPlayingOrWillChangePlaymode){Debug.LogError("Stop Play Mode before building.");return;}
         var type=typeof(Editor).Assembly.GetType("UnityEditor.GameView");
         var view=Resources.FindObjectsOfTypeAll(type).FirstOrDefault();
@@ -31,6 +34,7 @@ public static class BuildCurrentTestResolution
                 }
             }
         }
+        if(portrait){width=540;height=960;selected="Resizable portrait 9:16";}
         if(width<64 || height<64)throw new InvalidOperationException("Invalid build resolution: "+width+"x"+height);
         var scenes=EditorBuildSettings.scenes.Where(s=>s.enabled).Select(s=>s.path).ToArray();
         if(scenes.Length==0)throw new InvalidOperationException("No enabled build scene.");
@@ -38,6 +42,7 @@ public static class BuildCurrentTestResolution
             throw new InvalidOperationException("Windows build support is not installed.");
         EditorSceneManager.SaveOpenScenes();AssetDatabase.SaveAssets();
         PlayerSettings.defaultScreenWidth=width;PlayerSettings.defaultScreenHeight=height;
+        PlayerSettings.resizableWindow=true;
         PlayerSettings.defaultIsNativeResolution=false;PlayerSettings.fullScreenMode=FullScreenMode.Windowed;
         string stamp=DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(9)).ToString("yyyyMMdd_HHmmss");
         string folder="Builds/Windows_"+width+"x"+height+"_"+stamp;

@@ -11,14 +11,14 @@ public class DebugSaveResetter : MonoBehaviour
     // Unity
 
     private void Update() {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+
 
         if (Input.GetKeyDown(
             resetKey)) {
             ResetAllSaveData();
         }
 
-#endif
+
     }
 
 

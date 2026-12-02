@@ -44,7 +44,7 @@ public static class BuildSpotlightTutorial {
             Step(TutorialStage.Movement,"심연으로 이동","← / → / ↓ 방향키로 이동합니다. 아래와 좌우를 함께 누르면 대각선으로 이동합니다. 실제로 한 칸 이동해 보세요.",null,false),
             Step(TutorialStage.Combat,"이웃 칸 공격","방향키로 적이나 터렛이 있는 칸을 향하면 자동으로 공격합니다. 공격 중에는 행동이 끝날 때까지 기다려야 합니다. 한 번 공격해 보세요.",null,false),
             Step(TutorialStage.Dash,"Q · 돌진","Q는 진행 방향으로 돌진하며 공격합니다. 방향키로 방향을 정할 수 있고, 돌진 중에도 방향을 조절할 수 있습니다.",Slot(0),true),
-            Step(TutorialStage.Shield,"W · 보호막","W는 일정 시간 방어력을 높입니다. 남은 시간은 HP 바 아래에 표시됩니다. 스킬 아이템을 획득해 충전한 뒤 사용할 수 있습니다.",Slot(1),true),
+            Step(TutorialStage.Shield,"W · 보호막","W는 일정 시간 방어력을 높입니다. 남은 시간은 체력 바 위에 표시됩니다. 스킬 아이템을 획득해 충전한 뒤 사용할 수 있습니다.",Slot(1),true),
             Step(TutorialStage.Shockwave,"E · 충격파","E는 주변 범위를 공격합니다. 충전 횟수는 슬롯에 표시되며, 충격파는 보유한 충전을 한 번에 소모해 강화됩니다.",Slot(2),true),
             Step(TutorialStage.Inventory,"장비와 곡괭이","Tab으로 장비창을 열어 보세요. 1은 마지막 무기, 2는 마지막 곡괭이로 교체합니다. 검은 적·보스에, 곡괭이는 터렛에 효과적입니다.",null,false),
             Step(TutorialStage.CardGrowth,"꿈의 파편","경험치로 레벨이 오르면 카드를 선택합니다. 클릭하거나 위에서부터 1 / 2 / 3으로 선택하세요. 효과는 이번 탐험 동안 유지되며, 일부 카드에는 감소 효과가 있습니다.",null,false)

@@ -38,6 +38,9 @@ public sealed class ShopPanelController : MonoBehaviour {
     private PermanentUpgradeManager upgrades;
     private ShopEquipmentPanel[] equipmentPanels;
     private ShopSkillPanel[] skillPanels;
+    private RectTransform bottomPreview;
+    private Vector2 previewReferenceSize,lastPreviewPanelSize;
+    private Vector3 previewReferenceScale;
     public bool IsOpen => showing && !transitioning && panel!=null && panel.gameObject.activeInHierarchy && isActiveAndEnabled;
     public RectTransform TutorialCurrencyFirst => pinkText != null ? pinkText.rectTransform : null;
     public RectTransform TutorialCurrencyLast => yellowText != null ? yellowText.rectTransform : null;
@@ -72,10 +75,33 @@ public sealed class ShopPanelController : MonoBehaviour {
         if(selectedStatIcon!=null)selectedStatIcon.raycastTarget=false;
         equipmentPanels=panel.GetComponentsInChildren<ShopEquipmentPanel>(true);
         skillPanels=panel.GetComponentsInChildren<ShopSkillPanel>(true);
+        CaptureBottomPreviewLayout();
         ConfigurePlayerPreview();
         initialized=true;panelGroup.interactable=false;panelGroup.blocksRaycasts=false;
         panel.anchoredPosition=ClosedPosition();
         panel.gameObject.SetActive(false);
+    }
+    private void CaptureBottomPreviewLayout() {
+        if(panel==null || previewCamera==null || previewCamera.targetTexture==null)return;
+        foreach(var image in panel.GetComponentsInChildren<RawImage>(true)) {
+            // The separate portrait under the shop content, not the stat-card portrait.
+            if(image.transform.parent!=panel || image.texture!=previewCamera.targetTexture)continue;
+            bottomPreview=image.rectTransform;break;
+        }
+        if(bottomPreview==null || panel.rect.width<=0f || panel.rect.height<=0f)return;
+        previewReferenceSize=lastPreviewPanelSize=panel.rect.size;
+        previewReferenceScale=bottomPreview.localScale;
+        Vector3 point=bottomPreview.localPosition;
+        Vector2 anchor=new Vector2((point.x-panel.rect.xMin)/panel.rect.width,(point.y-panel.rect.yMin)/panel.rect.height);
+        bottomPreview.anchorMin=bottomPreview.anchorMax=anchor;
+        bottomPreview.anchoredPosition=Vector2.zero;
+    }
+    private void LateUpdate() {
+        if(bottomPreview==null || panel==null || !panel.gameObject.activeInHierarchy || panel.rect.size==lastPreviewPanelSize)return;
+        lastPreviewPanelSize=panel.rect.size;
+        if(previewReferenceSize.x<=0f || previewReferenceSize.y<=0f)return;
+        float scale=Mathf.Min(panel.rect.width/previewReferenceSize.x,panel.rect.height/previewReferenceSize.y);
+        bottomPreview.localScale=new Vector3(previewReferenceScale.x*scale,previewReferenceScale.y*scale,previewReferenceScale.z);
     }
     private void ConfigurePlayerPreview() {
         if(playerPreview==null)return;
